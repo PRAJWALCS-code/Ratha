@@ -11,7 +11,7 @@ import { toast } from '../core/ui.js';
 import { registerVoice, speak } from '../core/voice.js';
 import { createStage } from '../three/stage.js';
 import { COMP_NUM, PART_LABELS } from '../three/vehicle.js';
-import { RealVehicle, LAYER } from '../three/realvehicle.js';
+import { RealVehicle, LAYER, prepareShape } from '../three/realvehicle.js';
 import { Batch, surfaceMaterial } from '../three/surfaces.js';
 import { createBase, groundY, PAD, TOWER } from '../three/base.js';
 import { createLife } from '../three/life.js';
@@ -450,6 +450,8 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   function warm() {
     const off = []; scene.traverse(o => { if (!o.visible && !o.isLight) { off.push(o); o.visible = true; } });
     menu.warm(renderer); try { renderer.compile(scene, camera); } finally { off.forEach(o => (o.visible = false)); }
+    const rest = (function* () { for (const t of ['MBT', 'APC', 'TRK']) yield* prepareShape(t); })();   // what X-ray shows inside them, a little at a time
+    (function more() { const until = performance.now() + 12; while (performance.now() < until) if (rest.next().done) return; if (!hs.live) setTimeout(more, 8); })();
   }
   function goLive() {
     remote.learning = false; face(now().x, now().z); hs.live = true; tell('WELCOME TO THE BASE', 'Stick: walk. Trigger: use what you look at. Look down: menu.', 8);

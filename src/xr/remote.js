@@ -22,6 +22,7 @@ const IGNORE = new Set(['Eject', 'Power', 'Sleep', 'WakeUp', 'Unidentified']);  
 
 /** `spray()` says whether holding the trigger does something of its own right now. `hold`: a press only counts as a click once it is let go, so holding can mean something else:
  *  `heldFor()` says for how many milliseconds the trigger has been down, `claim()` takes the press, which then is no click any more.
+ *  `upAt`: a keyup may only be a held button that repeats itself, so it is believed 90 ms later. Until then this is its performance.now(), otherwise 0: the click is meant for what was looked at then.
  *  `mouse`: off where a mouse is just a mouse, as on a laptop. */
 export function createRemote({ onSelect, onBack, onSeen, onRelease, spray = () => false, hold = false, mouse: useMouse = true }) {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* first use */ }
@@ -37,22 +38,31 @@ export function createRemote({ onSelect, onBack, onSeen, onRelease, spray = () =
   const stickSeen = (kind, what) => { r.stickWhat = what; if (r.stickKinds.has(kind)) return; r.stickKinds.add(kind); log(`stick works (${kind}): ${what}`); onSeen?.(kind, what, false, true); };
 
   // ---------- one trigger, pressed and let go once, however often the remote repeats itself ----------
-  const T = { id: null, t0: 0, last: 0, up: 0, wait: false, walk: false, off: 0, clean: false }; let lastSelect = 0;
+  // clean: 1 a button was held without keydown/keyup pairs, so a keyup is believed at once. 0 not known yet. -1 seen to repeat in pairs. -2 even without a pause before the first one
+  const T = { id: null, was: null, t0: 0, last: 0, up: 0, wait: false, walk: false, off: 0, clean: 0, rep: false, quick: 0 }; let lastSelect = 0;
   const isTrigger = (kind, id) => (r.triggers[kind] ? r.triggers[kind] === id : SELECT.has(id) || (kind !== 'keys' && !PAD_BACK.has(id) && !/^mouse:/.test(id)));
   function press(kind, id) {
-    const now = performance.now(), name = id.split(':')[1];
-    if (T.id === id && (now - T.last < 650 || r.down)) { clearTimeout(T.off); T.off = T.up = 0; T.last = now; return; }   // still the same press
+    const now = performance.now(), name = id.split(':')[1], gap = T.up && T.was === id ? now - T.up : Infinity;          // since the same key came up
+    const quick = gap < 90 && now - T.t0 < 110 ? T.quick + 1 : 0; if (quick > 3) T.clean = -2;                             // no finger clicks that fast for so long
+    // contacts bounce for a few milliseconds, and a held button starts to repeat after 250 at the earliest: the same key in between is a second click
+    if (gap < 25 || quick > 3 || (T.id === id && (gap === Infinity || now - T.t0 >= 230 || T.clean < -1))) {
+      if (gap < Infinity && T.clean > -2 && (T.clean > 0 || now - T.t0 >= 230)) T.clean = -1;
+      if (!r.down) { T.id = id; T.walk = T.wait; r.down = true; }                                                          // believed too early: the press goes on, its click is out already
+      clearTimeout(T.off); T.off = T.up = 0; T.last = now; return;                                                         // still the same press
+    }
+    if (T.id === id) { letGo(id); if (!on) return; }                                                                       // the first click counts now, and it may have closed the page
     if (IGNORE.has(name)) { log(`mode key: ${name}`); return; }
     seen(kind, id); lockMouse();
     if (r.learning && !BACK.has(name)) { r.triggers[kind] = id; r.learning = false; save(); onSeen?.(kind, id, true); return; }
     if (BACK.has(name) || !isTrigger(kind, id)) return onBack();
-    if (now - lastSelect < 70) return; lastSelect = now;                                             // one press can arrive as a key and as a gamepad button
-    Object.assign(T, { id, t0: now, last: now, up: 0, walk: false, wait: hold || (!r.stickKinds.has(kind) && !spray()) }); r.down = true; r.count++;
+    if (gap === Infinity && now - lastSelect < 70) return; lastSelect = now;                         // one press can arrive as a key and as a gamepad button; the same key again is another press
+    Object.assign(T, { id, was: id, t0: now, last: now, up: 0, quick, walk: false, wait: hold || (!r.stickKinds.has(kind) && !spray()) }); r.down = true; r.count++;
     if (!T.wait) onSelect();
   }
   function letGo(id, soon = false) {
     if (!r.down || (id && T.id !== id)) return; clearTimeout(T.off);
-    if (soon && !T.clean) { T.up = performance.now(); T.off = setTimeout(() => letGo(id), 90); return; }                       // it may be about to repeat
+    if (soon) { T.up = performance.now(); if (T.clean < 1) { T.off = setTimeout(() => letGo(id), 90); return; } }              // it may be about to repeat
+    if (!T.clean && T.up && (T.rep || T.up - T.t0 > 700)) T.clean = 1;                                                         // held, and no pairs came: next time there is no need to wait
     r.down = false; T.id = null; const ms = performance.now() - T.t0; if (ms > 350) log(`held ${(ms / 1000).toFixed(1)} s${T.walk ? ', walking' : ''}`);
     if (T.wait && !T.walk) onSelect(); onRelease?.();
   }
@@ -65,7 +75,7 @@ export function createRemote({ onSelect, onBack, onSeen, onRelease, spray = () =
     if (ICADE_UP[code]) { if (down) { icade = true; held.delete(ICADE_UP[code]); seen('keys', code); } return; }
     if (DIR[code]) { if (down) { if (!held.has(code)) { seen('keys', code); stickSeen('keys', code); } held.set(code, DIR[code]); } else if (!icade || !/^Key/.test(code)) held.delete(code); return; }
     if (icade && ICADE_BTN_UP.has(code)) { if (down) letGo(); return; }
-    if (down) { if (T.id === id && r.down && !T.off) T.clean = true; press('keys', id); } else if (!icade) letGo(id, true);
+    if (down) { if (T.id === id && r.down && !T.off) T.rep = true; press('keys', id); } else if (!icade) letGo(id, true);
   }
 
   // ---------- cursor mode: the page takes the mouse, so the stick gives endless movement and no cursor is seen ----------
@@ -130,13 +140,13 @@ export function createRemote({ onSelect, onBack, onSeen, onRelease, spray = () =
     }
     if (r.autoWalk && (x || y !== r.autoWalk)) r.autoWalk = 0;
     // while the remote is in a mode whose stick the browser never gets to see, holding the trigger walks
-    if (r.down && T.id.startsWith('keys:') && !T.off && t - T.last > 1500 && T.clean) letGo();       // the release got lost
+    if (r.down && T.id.startsWith('keys:') && !T.off && t - T.last > 1500 && T.rep) letGo();         // the release got lost
     if (!hold && r.down && T.wait && !x && !y && t - T.t0 > 380) { T.walk = true; y = 1; }
     const a = T.walk && r.down ? 0 : (r.turn * Math.PI) / 2, l = Math.max(1, Math.hypot(x, y)); x /= l; y /= l;
     r.stick.x = x * Math.cos(a) - y * Math.sin(a); r.stick.y = x * Math.sin(a) + y * Math.cos(a);
     return r.stick;
   };
-  r.heldFor = () => (r.down ? (T.up || performance.now()) - T.t0 : 0); r.claim = () => { T.walk = true; };
+  r.heldFor = () => (r.down ? (T.up || performance.now()) - T.t0 : 0); r.claim = () => { T.walk = true; }; Object.defineProperty(r, 'upAt', { get: () => (r.down ? T.up : 0) });
   r.enable = v => { on = v; if (!v) { held.clear(); r.autoWalk = 0; r.live = false; T.wait = false; clearTimeout(T.off); letGo(); if (locked()) document.exitPointerLock(); } };
   /** The next button pressed becomes the trigger. */
   r.learn = () => { r.learning = true; };

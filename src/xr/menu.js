@@ -1,5 +1,6 @@
 // The menu in the headset, the same one for the VR base and the AR view. It behaves like the windows of a standalone headset:
-//   bar     a small row of buttons at rest (AR: beside the vehicle). It fades when one looks elsewhere, "–" shrinks it to a chip.
+//   bar     a small row of buttons at rest (AR: above the vehicle), over it, if wanted, the name of the vehicle between two arrows. It fades
+//           when one looks elsewhere, "–" shrinks it to a chip. Its pin, "–" and line hang outside on it and are seen only while one looks at it.
 //   window  the whole menu. Not pinned: it comes along when one walks and closes by itself when one looks away.
 //           Pinned: it stays where it is in the room at its real size, so it gets smaller as one walks away.
 //   handles the line under it moves it, the corner makes it larger or smaller; both follow the eyes while the trigger is held.
@@ -17,6 +18,7 @@ export const FEEL = {
   follow: 4, move: 10,    // how quickly it closes in on its place, per second: coming along, being carried
   away: rad(22), awayFor: 1.5,   // looking this far past its edge for so many seconds closes an unpinned window
   near: rad(9), far: rad(30),    // the bar at rest is solid up to the first angle and gone beyond the second
+  close: rad(4), closeFor: 0.4,  // its pin, minus and line come once one has looked at it, or this close to its edge, for so many seconds
   dim: 0.6, size: [0.6, 1.6], reach: [0.55, 4],
   hold: 0.28,             // seconds after which a press on a `hold` button starts to run
 };
@@ -43,24 +45,25 @@ function cut(g, x, y, w, h, c) { g.beginPath(); g.moveTo(x + c, y); g.lineTo(x +
 const val = (v, ...a) => (typeof v === 'function' ? v(...a) : v);
 
 /** pages: [{ name, icon, sliders: [{ label, text(), get(), set(0..1), step(dir), run(dir, dt) }], items: [{ label, icon, run, on, hold(dt, t) }], paint(g, W, H), key() }]
- *  bar(): the items of the small row, `slots` of them; none for no bar. `title()` is written on top of the window. */
-export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, title = () => '', sound, onPin }) {
+ *  bar(): the items of the small row, at most `slots` of them, empty places are left out; none for no bar. `title()` is written on top of the window.
+ *  nav: { name(), kind(), run(-1 or 1), show() } puts a row over them that goes to the vehicle before and after this one, for as long as show() is true. */
+export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, nav = null, title = () => '', sound, onPin }) {
   let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* first time */ }
   const user = { size: clamp(kept.size || 1, ...FEEL.size), mini: !!kept.mini }, save = () => localStorage.setItem(KEY, JSON.stringify(user));
-  const E = new THREE.Vector3(), D = new THREE.Vector3(0, 0, -1), P = D.clone(), Y = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), q0 = new THREE.Quaternion(), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
-  let fingers = false, tips = null, lens = 1, page = 0, drag = null, run = null, target = null, away = 0, speed = 0;
+  const E = new THREE.Vector3(), D = new THREE.Vector3(0, 0, -1), Y = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), q0 = new THREE.Quaternion(), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+  let lens = 1, page = 0, drag = null, run = null, target = null, away = 0, speed = 0;
 
   // ---------- boards and what is on them ----------
   const boards = [];
   function board(name, W, H) {
     const g = new THREE.Group(); g.visible = false; parent.add(g);
-    const b = { name, g, W, H, parts: [], at: new THREE.Vector3(), goal: new THREE.Vector3(), leash: new THREE.Vector3(), quat: new THREE.Quaternion(), k: 1, shown: false, alpha: 0, want: 1, pinned: false, fresh: true, extra: [] };
+    const b = { name, g, W, H, parts: [], at: new THREE.Vector3(), goal: new THREE.Vector3(), leash: new THREE.Vector3(), quat: new THREE.Quaternion(), k: 1, shown: false, alpha: 0, want: 1, pinned: false, fresh: true, extra: [], cy: 0, look: 0 };   // cy: how far the middle of the plate is above `at`
     boards.push(b); return b;
   }
   function flat(b, w, h, color, order = 65, geo = new THREE.PlaneGeometry(w, h)) { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, toneMapped: false, fog: false })); m.renderOrder = order; b.g.add(m); b.extra.push(m); return m; }
   /** Something that can be looked at. `draw(g, W, H, hot)` paints it when `state()` has changed. */
   function part(b, kind, x, y, w, h, draw, state, more = {}) {
-    const q = { b, kind, x, y, w, h, draw, state, key: null, item: null, pop: 0, dip: 0, live: true, lift: 0.02, ...more };
+    const q = { b, kind, x, y, w, h, draw, state, key: null, item: null, pop: 0, dip: 0, live: true, seen: 1, lift: 0.02, ...more };
     if (draw) { q.p = canvasPanel(w, h, PX); q.m = q.p.mesh; q.m.renderOrder = more.order || 66; q.m.material.depthTest = false; b.g.add(q.m); } b.parts.push(q); return q;
   }
   function label(g, text, x, y, wide, size, lines = 2) {   // centred, on one line in larger letters if it fits, otherwise on two
@@ -71,12 +74,15 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
   const tile = (g, W, H, q) => { const on = lit(q), it = q.item; g.fillStyle = on ? SIGNAL : TILE; cut(g, 2, 2, W - 4, H - 4, 12); g.fill(); drawIcon(g, val(it.icon) || 'circle', W / 2, H * 0.33, H * 0.36, on ? '#fff' : HOT, 2); g.fillStyle = INK; label(g, val(it.label).toUpperCase(), W / 2, H * 0.74, W - 16, Math.min(32, H * 0.24)); };
   const tileKey = q => `${val(q.item.label)}|${val(q.item.icon)}|${lit(q)}`;
   const tool = name => [(g, W, H, q) => { const on = lit(q); g.fillStyle = on ? SIGNAL : 'rgba(239,232,210,.13)'; cut(g, 2, 2, W - 4, H - 4, 10); g.fill(); drawIcon(g, val(name), W / 2, H / 2, H * 0.6, on ? '#fff' : INK, 2.2); }, q => `${val(name)}|${lit(q)}`];
-  const line = (b, y, w = 0.2) => { const bar = flat(b, w, 0.011, 0xEFE8D2); bar.position.set(0, y, 0.002); const q = part(b, 'grab', 0, y, w + 0.12, 0.052, null, null, { hint: () => (fingers ? 'Pinch and pull: move it' : 'Hold and look: move it'), bar }); return q; };
+  const line = (b, y, w = 0.2) => { const bar = flat(b, w, 0.011, 0xEFE8D2); bar.position.set(0, y, 0.002); const q = part(b, 'grab', 0, y, w + 0.12, 0.052, null, null, { hint: 'Hold and look: move it', bar }); return q; };
 
   // the window: tabs on the left, a grid of nine on the right, sliders take whole rows of it
   const TAB = 0.178, CELL = [0.172, 0.12], GAP = 0.01, GRID = 3 * CELL[0] + 2 * GAP, IN = 0.022, HEAD = 0.066, BODY = 3 * CELL[1] + 2 * GAP;
   const W = TAB + GRID + 3 * IN, H = HEAD + BODY + IN * 1.6, win = board('window', W, H), top = H / 2, gx = -W / 2 + 2 * IN + TAB, gy = top - HEAD - IN * 0.4;
-  const back = b => { const p = canvasPanel(b.W, b.H, 500), { c, g } = p; p.mesh.renderOrder = 64; p.mesh.material.depthTest = false; b.g.add(p.mesh); b.extra.push(p.mesh); g.fillStyle = PLATE; cut(g, 1, 1, c.width - 2, c.height - 2, 16); g.fill(); g.strokeStyle = 'rgba(239,232,210,.32)'; g.lineWidth = 2; g.stroke(); g.fillStyle = SIGNAL; g.fillRect(17, 0, c.width - 18, 4); p.tex.needsUpdate = true; return p; }; back(win);
+  const back = (b, W = b.W, H = b.H) => {   // on a canvas that may be larger than the plate, which stands at the bottom of it: the one of the bar changes its size
+    const p = canvasPanel(W, H, 500), { c, g } = p; p.mesh.renderOrder = 64; p.mesh.material.depthTest = false; p.mesh.position.y = (H - b.H) / 2; b.g.add(p.mesh); b.extra.push(p.mesh);
+    const draw = () => { const w = Math.round(b.W * 500), h = Math.round(b.H * 500), x = (c.width - w) >> 1, y = c.height - h; g.clearRect(0, 0, c.width, c.height); g.fillStyle = PLATE; cut(g, x + 1, y + 1, w - 2, h - 2, 16); g.fill(); g.strokeStyle = 'rgba(239,232,210,.32)'; g.lineWidth = 2; g.stroke(); g.fillStyle = SIGNAL; g.fillRect(x + 17, y, w - 18, 4); p.tex.needsUpdate = true; }; draw(); return draw;
+  }; back(win);
   let hint = '';
   part(win, 'text', -0.045 - 0.02, top - HEAD / 2 - 0.004, W - 0.13 - 0.05, 0.05, (g, w, h) => { g.clearRect(0, 0, w, h); F(g, 36, 'Big Shoulders Stencil Display', 800); g.fillStyle = hint ? HOT : INK; g.textBaseline = 'middle'; g.fillText((hint || title()).toUpperCase(), 4, h / 2 + 2, w - 8); g.textBaseline = 'alphabetic'; }, () => hint || title(), { dead: true });
   const pinTool = b => ({ on: () => b.pinned, run: () => pin(b, !b.pinned) });
@@ -92,18 +98,31 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
     s.parts.push(mk(-1, gx + small / 2, 'minus'), mk(1, gx + GRID - small / 2, 'plus'));
     s.text = part(win, 'text', cx, 0, trackW + 0.03, 0.05, (g, w, h) => { F(g, 32, 'Barlow Condensed', 700); g.fillStyle = HOT; g.fillText(val(s.def.label).toUpperCase(), 4, h - 16, w * 0.5); g.fillStyle = INK; g.textAlign = 'right'; g.fillText(s.def.text(), w - 4, h - 16, w * 0.62); g.textAlign = 'left'; }, () => `${val(s.def.label)}|${s.def.text()}`, { live: false, dead: true });
     s.rail = flat(win, trackW, 0.01, 0x6b7050); s.fill = flat(win, 1, 0.01, 0xE8571B, 66); s.knob = flat(win, 0, 0, 0xEFE8D2, 67, new THREE.CircleGeometry(0.016, 24));
-    s.track = part(win, 'track', cx, 0, trackW + 0.03, 0.06, null, null, { live: false, slider: s, hint: () => (fingers ? 'Pinch and pull left or right' : 'Hold and look left or right'), cx }); s.parts.push(s.text, s.track); return s;
+    s.track = part(win, 'track', cx, 0, trackW + 0.03, 0.06, null, null, { live: false, slider: s, hint: 'Hold and look left or right', cx }); s.parts.push(s.text, s.track); return s;
   });
   const winLine = line(win, -top - 0.026);
-  const corner = part(win, 'corner', W / 2 + 0.012, -top - 0.012, 0.085, 0.085, null, null, { hint: () => (fingers ? 'Pinch and pull: size' : 'Hold and look out or in: size') }), arc = flat(win, 0, 0, 0xEFE8D2, 65, new THREE.RingGeometry(0.05, 0.06, 20, 1, -Math.PI / 2, Math.PI / 2)); arc.position.set(W / 2 - 0.035, -top + 0.035, 0.002);
+  const corner = part(win, 'corner', W / 2 + 0.012, -top - 0.012, 0.085, 0.085, null, null, { hint: 'Hold and look out or in: size' }), arc = flat(win, 0, 0, 0xEFE8D2, 65, new THREE.RingGeometry(0.05, 0.06, 20, 1, -Math.PI / 2, Math.PI / 2)); arc.position.set(W / 2 - 0.035, -top + 0.035, 0.002);
 
   // the bar at rest and the chip it shrinks to
-  const BC = [0.142, 0.112], BW = n * BC[0] + (n - 1) * GAP + 0.056 + 3 * GAP + 0.016, BH = BC[1] + 0.026, bar = board('bar', BW, BH), chip = board('chip', 0.17, 0.062), barTiles = [];
+  const BC = [0.142, 0.112], PAD = 0.018, wideFor = m => m * (BC[0] + GAP) - GAP + 2 * PAD, BH = BC[1] + 0.026, NAV = { least: 0.62, h: 0.08 }, SIDE = { gap: 0.012, w: 0.054, h: 0.052, below: 0.052 }, bar = board('bar', wideFor(n), BH), chip = board('chip', 0.17, 0.062), barTiles = [], arrows = [], aside = [];
+  let plate = null, sign = null;
   if (n) {
-    back(bar); for (let i = 0; i < n; i++) barTiles.push(part(bar, 'tile', -BW / 2 + 0.018 + BC[0] / 2 + i * (BC[0] + GAP), 0, ...BC, tile, tileKey));
-    const tx = BW / 2 - 0.038; part(bar, 'tool', tx, 0.029, 0.054, 0.052, ...tool('pin'), { item: pinTool(bar) }); part(bar, 'tool', tx, -0.029, 0.054, 0.052, ...tool('minus'), { item: { run: () => mini(true) } });
-    line(bar, -BH / 2 - 0.026, 0.16);
+    const most = nav ? Math.max(bar.W, NAV.least) : bar.W; plate = back(bar, most, nav ? BH + GAP + NAV.h : BH); for (let i = 0; i < n; i++) barTiles.push(part(bar, 'tile', 0, 0, ...BC, tile, tileKey));
+    if (nav) {
+      for (const dir of [-1, 1]) arrows.push(part(bar, 'tile', 0, 0, BC[0], NAV.h, (g, w, h) => { g.fillStyle = TILE; cut(g, 2, 2, w - 4, h - 4, 12); g.fill(); drawIcon(g, dir < 0 ? 'chevron-left' : 'chevron-right', w / 2, h / 2, h * 0.9, HOT, 2.4); }, () => 'arrow', { dir, item: { run: () => nav.run(dir) } }));
+      const room = W => W - 2 * (PAD + BC[0] + GAP), fit = (g, text, x, y, wide, size, ...font) => { F(g, size, ...font); const k = wide / g.measureText(text).width; if (k < 1) F(g, size * Math.max(0.8, k), ...font); g.fillText(text, x, y, wide); };   // a long one in smaller letters, a very long one in narrower ones
+      sign = part(bar, 'text', 0, 0, room(most), NAV.h, (g, w, h) => { const kind = nav.kind() || '', r = room(bar.W) * PX - 8; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = INK; fit(g, (nav.name() || '').toUpperCase(), w / 2, kind ? h * 0.34 : h / 2 + 2, r, 52, 'Big Shoulders Stencil Display', 800); g.fillStyle = HOT; fit(g, kind, w / 2, h * 0.8, r, 31, 'Barlow Condensed', 600); }, () => `${nav.name()}|${nav.kind()}|${bar.W}`, { dead: true });
+    }
+    // outside of the plate they need a dark ground of their own
+    const dark = icon => { const [draw, key] = tool(icon); return [(g, w, h, q) => { g.fillStyle = PLATE; cut(g, 2, 2, w - 4, h - 4, 10); g.fill(); draw(g, w, h, q); }, key]; };
+    aside.push(part(bar, 'tool', 0, 0.029, SIDE.w, SIDE.h, ...dark('pin'), { item: pinTool(bar) }), part(bar, 'tool', 0, -0.029, SIDE.w, SIDE.h, ...dark('minus'), { item: { run: () => mini(true) } }), line(bar, -BH / 2 - 0.026, 0.16)); aside.forEach(q => (q.seen = 0));
     part(chip, 'tile', 0, 0, 0.17, 0.062, (g, w, h) => { g.fillStyle = PLATE; cut(g, 2, 2, w - 4, h - 4, 12); g.fill(); g.strokeStyle = SIGNAL; g.lineWidth = 3; g.stroke(); drawIcon(g, 'menu', 34, h / 2, 36, HOT, 2.4); F(g, 36, 'Barlow Condensed', 700); g.fillStyle = INK; g.textBaseline = 'middle'; g.fillText('MENU', 66, h / 2 + 2); g.textBaseline = 'alphabetic'; }, () => 'chip', { item: { run: () => mini(false) } });
+  }
+  /** What is on the bar now and where: side by side in the middle. The plate grows upwards, its lower edge stays where it is above the vehicle. */
+  function lay() {
+    const items = barItems().filter(Boolean).slice(0, n), m = items.length, row = !!nav?.show(); barTiles.forEach((q, i) => { q.item = items[i] || null; q.live = !!q.item; }); if (bar.count === m && bar.row === row) return;
+    const under = m ? BC[1] + GAP : 0, y = -BH / 2 + 0.013 + under + NAV.h / 2; bar.count = m; bar.row = row; bar.W = Math.max(wideFor(row ? n : m), row ? NAV.least : 0); /* with arrows always as wide as for all tiles: the next click has to meet the same arrow */ bar.H = 0.026 + (row ? under + NAV.h : BC[1]); bar.cy = (bar.H - BH) / 2;
+    barTiles.forEach((q, i) => (q.x = (i - (m - 1) / 2) * (BC[0] + GAP))); arrows.forEach(q => { q.live = row; q.x = q.dir * (bar.W / 2 - PAD - BC[0] / 2); q.y = y; }); if (sign) { sign.live = row; sign.y = y; } aside[0].x = aside[1].x = bar.W / 2 + SIDE.gap + SIDE.w / 2; plate();
   }
   // a border that glides from button to button: four thin planes, so it keeps its thickness at any size
   const glow = new THREE.Group(), edges = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xF2C14E, transparent: true, depthTest: false, toneMapped: false, fog: false })); m.renderOrder = 69; glow.add(m); return m; });
@@ -127,7 +146,7 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
   }
   function close() { if (drag?.q.b === win) drag = null; win.shown = win.pinned = false; away = 0; }
   /** Gone at once, for when nothing is drawn any more. */
-  function hide() { drag = run = target = null; close(); boards.forEach(b => { b.pinned = b.shown = b.g.visible = false; b.alpha = 0; b.fresh = true; }); glow.visible = false; }
+  function hide() { drag = run = target = null; close(); boards.forEach(b => { b.pinned = b.shown = b.g.visible = false; b.alpha = 0; b.fresh = true; b.look = 0; }); aside.forEach(q => (q.seen = 0)); glow.visible = false; }
   function mini(v) { user.mini = v; save(); bar.pinned = false; chip.at.copy(bar.at); }
   function pin(b, v) {
     b.pinned = v; if (v) { b.goal.copy(b.at); onPin?.(b.name); return; }
@@ -141,27 +160,25 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
   const spot = { x: 0, y: 0, t: 0 };
   function hit(o, d) {
     for (const b of [win, bar, chip]) {
-      if (!b.shown || b.alpha < 0.25 || !local(b, o, d, spot)) continue; const inside = (q, m) => q.live && !q.dead && Math.abs(spot.x - q.x) < q.w / 2 + m && Math.abs(spot.y - q.y) < q.h / 2 + m;
+      if (!b.shown || b.alpha < 0.25 || !local(b, o, d, spot)) continue; const inside = (q, m) => q.live && !q.dead && q.seen > 0.9 && Math.abs(spot.x - q.x) < q.w / 2 + m && Math.abs(spot.y - q.y) < q.h / 2 + m;
       const q = target?.b === b && target.part && inside(target.part, 0.012) ? target.part : b.parts.find(p => inside(p, 0.004)) || null;   // the one under the dot keeps it a little longer: no flicker between two
-      if (q || (Math.abs(spot.x) < b.W / 2 + 0.01 && Math.abs(spot.y) < b.H / 2 + 0.01)) return { kind: 'menu', b, part: q, obj: q || b, dist: spot.t };
+      if (q || (Math.abs(spot.x) < b.W / 2 + 0.01 && Math.abs(spot.y - b.cy) < b.H / 2 + 0.01)) return { kind: 'menu', b, part: q, obj: q || b, dist: spot.t };
     }
     return null;
   }
-  /** Angle from the line of sight, or that of the fingers if they are nearer, to the nearest edge of a board. */
-  const offBy = b => (tips ? Math.min(gap(b, D), gap(b, tips)) : gap(b, D));
-  function gap(b, way) {
-    v0.copy(b.at).sub(E); const s = b.k * user.size, q = q0.copy(b.quat).invert(), t = v0.length(); v1.copy(way).multiplyScalar(t).sub(v0).applyQuaternion(q);
-    v2.set(clamp(v1.x, (-b.W / 2) * s, (b.W / 2) * s), clamp(v1.y, (-b.H / 2) * s, (b.H / 2) * s), 0).applyQuaternion(b.quat).add(v0); return v2.angleTo(way);
+  /** Angle from the line of sight to the nearest edge of a board, which may be taken larger at the right and below. */
+  function offBy(b, right = 0, below = 0) {
+    v0.copy(b.at).sub(E); const s = b.k * user.size, q = q0.copy(b.quat).invert(), t = v0.length(); v1.copy(D).multiplyScalar(t).sub(v0).applyQuaternion(q);
+    v2.set(clamp(v1.x, (-b.W / 2) * s, (b.W / 2 + right) * s), clamp(v1.y, (b.cy - b.H / 2 - below) * s, (b.cy + b.H / 2) * s), 0).applyQuaternion(b.quat).add(v0); return v2.angleTo(D);
   }
 
   // ---------- the trigger ----------
-  /** Trigger down on something found by `hit`. Returns true when it wants the trigger to stay down (a handle, a slider, a button that runs).
-   *  soft: a slider goes on from where it is, instead of jumping to the place that is pointed at (for the hand, which is not that exact). */
-  function press(t = target, soft = false) {
+  /** Trigger down on something found by `hit`. Returns true when it wants the trigger to stay down (a handle, a slider, a button that runs). */
+  function press(t = target) {
     const q = t?.part; if (!q) return false; q.dip = 1; const b = q.b;
-    if (q.kind === 'grab') { const d = v0.copy(b.at).sub(E), dist = d.length(); d.normalize(); drag = { q, yaw: yawOf(d) - yawOf(P), pitch: pitchOf(d) - pitchOf(P), dist }; sound.take(); return true; }
-    if (q.kind === 'corner') { local(b, E, P, spot); drag = { q, r: Math.max(0.1, Math.hypot(spot.x, spot.y)) * user.size, size: user.size }; sound.take(); return true; }
-    if (q.kind === 'track') { drag = { q, off: soft && local(b, E, P, spot) ? clamp(q.slider.def.get(), 0, 1) - ((spot.x - q.cx) / trackW + 0.5) : 0 }; sound.tick(); return true; }
+    if (q.kind === 'grab') { const d = v0.copy(b.at).sub(E), dist = d.length(); d.normalize(); drag = { q, yaw: yawOf(d) - yawOf(D), pitch: pitchOf(d) - pitchOf(D), dist }; sound.take(); return true; }
+    if (q.kind === 'corner') { local(b, E, D, spot); drag = { q, r: Math.max(0.1, Math.hypot(spot.x, spot.y)) * user.size, size: user.size }; sound.take(); return true; }
+    if (q.kind === 'track') { drag = { q }; sound.tick(); return true; }
     if (q.item?.hold) { run = { q, t: 0, on: false }; return true; }
     sound.tick(); q.item?.run?.(); return false;
   }
@@ -173,17 +190,15 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
     const { q } = drag, b = q.b;
     if (q.kind === 'grab') {
       if (Math.abs(stick) > 0.3) drag.dist = clamp(drag.dist * Math.exp(stick * dt), ...FEEL.reach);
-      aimAt(b.goal, drag.yaw + yawOf(P), clamp(drag.pitch + pitchOf(P), -1.05, 0.8)).multiplyScalar(drag.dist).add(E); b.at.lerp(b.goal, ease(FEEL.move, dt)); b.k += (fair(b, drag.dist) - b.k) * ease(FEEL.move, dt); turn(b, ease(FEEL.move, dt));
-    } else if (q.kind === 'corner') { if (local(b, E, P, spot)) { const want = clamp((drag.size * Math.hypot(spot.x, spot.y) * user.size) / drag.r, ...FEEL.size); user.size += (want - user.size) * ease(15, dt); } } else if (local(b, E, P, spot)) { const s = q.slider; s.def.set(clamp((spot.x - q.cx) / trackW + 0.5 + drag.off, 0, 1)); }
+      aimAt(b.goal, drag.yaw + yawOf(D), clamp(drag.pitch + pitchOf(D), -1.05, 0.8)).multiplyScalar(drag.dist).add(E); b.at.lerp(b.goal, ease(FEEL.move, dt)); b.k += (fair(b, drag.dist) - b.k) * ease(FEEL.move, dt); turn(b, ease(FEEL.move, dt));
+    } else if (q.kind === 'corner') { if (local(b, E, D, spot)) { const want = clamp((drag.size * Math.hypot(spot.x, spot.y) * user.size) / drag.r, ...FEEL.size); user.size += (want - user.size) * ease(15, dt); } } else if (local(b, E, D, spot)) { const s = q.slider; s.def.set(clamp((spot.x - q.cx) / trackW + 0.5, 0, 1)); }
   }
 
   // ---------- every picture ----------
   /** eye, dir, quat: the head in the metres of `parent`. down: trigger held. stick: forward/back. rest: { pos, show } for the bar.
-   *  point: the direction that chooses, if it is not that of the eyes; fingers: it comes from the hand. tips: where the fingers are, when they are seen: a board they come near to is there for them.
-   *
    *  lens: how much smaller than usual everything has to be. veil: something is being carried, what is not pinned gets out of the way until it is put down. */
-  function update(dt, { eye, dir, quat, down, stick = 0, rest = null, lens: l = 1, veil = false, point = dir, fingers: hand = false, tips: seen = null }) {
-    speed += (Math.min(10, E.distanceTo(eye) / Math.max(dt, 0.004)) - speed) * ease(8, dt); E.copy(eye); D.copy(dir); P.copy(point); fingers = hand; tips = seen; headQ.copy(quat); lens = l;
+  function update(dt, { eye, dir, quat, down, stick = 0, rest = null, lens: l = 1, veil = false }) {
+    speed += (Math.min(10, E.distanceTo(eye) / Math.max(dt, 0.004)) - speed) * ease(8, dt); E.copy(eye); D.copy(dir); headQ.copy(quat); lens = l;
     if (!down && (drag || run)) drop(); if (drag) dragOn(dt, stick);
     if (run) { run.t += dt; if (run.t > FEEL.hold) { run.on = true; run.q.item.hold(dt, run.t - FEEL.hold); } }
     if (win.shown && !win.pinned && drag?.q.b !== win) {
@@ -192,25 +207,28 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
     }
     // a pinned window keeps its place, and turns only when it is seen from the side: from behind it could not be seen at all
     if (win.shown && win.pinned && drag?.q.b !== win) { const side = v0.set(0, 0, 1).applyQuaternion(win.quat).angleTo(v1.copy(E).sub(win.at)); if (side > rad(50)) win.swing = true; else if (side < rad(6)) win.swing = false; if (win.swing) turn(win, ease(4, dt)); }
-    const showBar = n && !!rest?.show;
+    if (n) lay(); const showBar = n && !!rest?.show && (bar.count > 0 || bar.row);
     for (const b of [bar, chip]) {
       const was = b.shown; b.shown = !!showBar && (b.pinned || !win.shown || win.pinned) && (b === chip) === user.mini; if (!b.shown) { b.fresh = b.alpha < 0.02; continue; } if (drag?.q.b === b) { b.want = 1; continue; }
       if (!b.pinned) { if (b.fresh || (!was && b.alpha < 0.02)) { b.at.copy(rest.pos); turn(b, 1); b.fresh = false; } b.at.lerp(rest.pos, ease(FEEL.follow * 1.6, dt)); const d = b.at.distanceTo(E); b.k = fair(b, clamp(d, 0.7, 1.7)); }
       turn(b, ease(8, dt)); const a = offBy(b), near = FEEL.near * lens, far = FEEL.far * lens; b.want = b.pinned || a < near ? 1 : FEEL.dim * (1 - clamp((a - near * 1.6) / (far - near * 1.6), 0, 1));
     }
+    if (n) {   // what hangs on the bar comes after a moment, and stays while one looks at it there
+      const by = bar.shown && (drag?.q.b === bar || offBy(bar) < FEEL.close * lens || offBy(bar, SIDE.gap + SIDE.w, SIDE.below) < rad(1) * lens); bar.look = by ? bar.look + dt : 0;
+      aside.forEach((q, i) => { const to = bar.look > FEEL.closeFor || (!i && bar.pinned) ? 1 : 0; q.seen += (to - q.seen) * ease(10, dt); if (Math.abs(to - q.seen) < 0.004) q.seen = to; });
+    }
     for (const b of boards) {
       const to = b.shown && (!veil || b.pinned) ? (b === win ? 1 : b.want) : 0; b.alpha += (to - b.alpha) * ease(to ? 10 : 20, dt); if (Math.abs(to - b.alpha) < 0.004) b.alpha = to; b.g.visible = b.alpha > 0.01; if (!b.g.visible) continue;
       b.g.position.copy(b.at); b.g.quaternion.copy(b.quat); b.g.scale.setScalar(b.k * user.size * (b.shown ? 0.92 + 0.08 * Math.min(1, b.alpha / Math.max(0.01, b.want)) : 0.92));
     }
-    target = drag ? { kind: 'menu', b: drag.q.b, part: drag.q, obj: drag.q, dist: drag.q.b.at.distanceTo(E) } : hit(E, P); const hot = target?.part || null;
+    target = drag ? { kind: 'menu', b: drag.q.b, part: drag.q, obj: drag.q, dist: drag.q.b.at.distanceTo(E) } : hit(E, D); const hot = target?.part || null;
     const say = val(hot?.hint) || ''; hint = hot?.b === win || !hot ? say : '';
-    if (n) barTiles.forEach((q, i) => (q.item = barItems()[i] || null));
     for (const b of boards) {
       if (!b.g.visible) continue; b.extra.forEach(m => (m.material.opacity = b.alpha));
       for (const q of b.parts) {
         const on = q === hot; q.pop += ((on ? 1 : 0) - q.pop) * ease(on ? 18 : 9, dt); q.dip = Math.max(0, q.dip - dt * 6);
-        if (q.bar) { q.bar.scale.set(1 + 0.12 * q.pop, 1 + 0.7 * q.pop, 1); q.bar.material.color.set(q.pop > 0.4 ? 0xF2C14E : 0xEFE8D2); } if (!q.m) continue; q.m.visible = q.live && (q.item !== null || !!q.dead); if (!q.m.visible) continue;
-        paint(q); const z = q.dead ? 0.003 : 0.004 + q.lift * q.pop - 0.012 * q.dip; q.m.position.set(q.x, q.y, z); q.m.scale.setScalar(q.dead ? 1 : 1 + 0.05 * q.pop - 0.06 * q.dip); q.m.renderOrder = on ? 68 : 66; q.m.material.opacity = b.alpha;
+        if (q.bar) { q.bar.scale.set(1 + 0.12 * q.pop, 1 + 0.7 * q.pop, 1); q.bar.material.color.set(q.pop > 0.4 ? 0xF2C14E : 0xEFE8D2); q.bar.material.opacity = b.alpha * q.seen; } if (!q.m) continue; q.m.visible = q.live && q.seen > 0.01 && (q.item !== null || !!q.dead); if (!q.m.visible) continue;
+        paint(q); const z = q.dead ? 0.003 : 0.004 + q.lift * q.pop - 0.012 * q.dip; q.m.position.set(q.x, q.y, z); q.m.scale.setScalar(q.dead ? 1 : 1 + 0.05 * q.pop - 0.06 * q.dip); q.m.renderOrder = on ? 68 : 66; q.m.material.opacity = b.alpha * q.seen;
       }
     }
     if (win.g.visible) { arc.material.color.set(corner.pop > 0.4 ? 0xF2C14E : 0xEFE8D2); arc.scale.setScalar(1 + 0.12 * corner.pop); sliders.forEach(s => { if (!s.def) return; s.v += (clamp(s.def.get(), 0, 1) - s.v) * ease(20, dt); const w = Math.max(0.001, s.v * trackW), x0 = s.track.cx - trackW / 2; s.fill.scale.x = w; s.fill.position.x = x0 + w / 2; s.knob.position.x = x0 + w; s.knob.scale.setScalar(1 + 0.45 * s.track.pop); }); }
@@ -230,10 +248,10 @@ export function createMenu({ parent, pages, bar: barItems = null, slots: n = 0, 
     /** The window is open and more or less in view. One that was pinned somewhere and left behind does not count. */
     get facing() { return win.shown && !this.far && offBy(win) < rad(30); }, get far() { return win.pinned && E.distanceTo(win.at) > FEEL.reach[1] + 1; },
     /** From the middle of the window to the middle of a bar that has room below it, as an angle. */
-    get halfHigh() { return Math.atan(((H / 2 + 0.13) * user.size * lens) / REF); }, get size() { return user.size; },
+    get halfHigh() { return Math.atan(((H / 2 + 0.13 + 2 * bar.cy) * user.size * lens) / REF); }, get size() { return user.size; },
     setSize(v) { user.size = clamp(v, ...FEEL.size); save(); }, redraw() { boards.forEach(b => b.parts.forEach(q => (q.key = null))); },
     /** Draws everything once, so that nothing has to be built when the menu first opens. */
-    warm(renderer) { pages.forEach((_, i) => { show(i); win.parts.forEach(q => { if (q.p && q.live && (q.item || q.dead)) paint(q); }); }); show(page = 0); if (n) { barTiles.forEach((q, i) => (q.item = barItems()[i])); [...bar.parts, ...chip.parts].forEach(q => q.p && paint(q)); } boards.forEach(b => b.g.traverse(o => o.material?.map && renderer.initTexture(o.material.map))); },
+    warm(renderer) { pages.forEach((_, i) => { show(i); win.parts.forEach(q => { if (q.p && q.live && (q.item || q.dead)) paint(q); }); }); show(page = 0); if (n) { lay(); [...bar.parts, ...chip.parts].forEach(q => q.p && (q.item || q.dead) && paint(q)); } boards.forEach(b => b.g.traverse(o => o.material?.map && renderer.initTexture(o.material.map))); },
     dispose() { [glow, ...boards.map(b => b.g)].forEach(g => { g.removeFromParent(); g.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); }); },
   };
 }

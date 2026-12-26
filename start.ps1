@@ -32,19 +32,6 @@ if (-not (Test-Path 'node_modules\vite')) {
     npm install --no-fund --no-audit
     if ($LASTEXITCODE -ne 0) { Stop-WithHelp 'npm install failed. Check the internet connection and run start.bat again.' }
 }
-# the model that finds hands, for the finger pinch in AR; with a copy on this computer the phone needs no internet for it
-$hand = 'public\models\hand_landmarker.task'
-if (-not (Test-Path $hand)) {
-    Write-Step 'Fetching the hand model for AR from Google (7.8 MB, first run only)'
-    $ProgressPreference = 'SilentlyContinue'   # the progress bar makes Windows PowerShell many times slower
-    try {
-        Invoke-WebRequest 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' -OutFile "$hand.part" -UseBasicParsing -TimeoutSec 60
-        Move-Item "$hand.part" $hand -Force
-    } catch {
-        Remove-Item "$hand.part" -ErrorAction SilentlyContinue
-        Write-Host "Not possible now ($($_.Exception.Message)). Everything else works; the phone then loads it itself the first time AR starts." -ForegroundColor Yellow
-    }
-}
 # rebuild the web app when its sources are newer, for example after git pull
 $built = Get-Item 'dist\index.html' -ErrorAction SilentlyContinue
 $newest = Get-ChildItem src, shared, public, index.html -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1

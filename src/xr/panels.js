@@ -25,10 +25,14 @@ export function plate(g, W, H, dark = false) {
   [[8, 8], [W - 8, 8], [8, H - 8], [W - 8, H - 8]].forEach(([x, y]) => { g.fillRect(x - 3, y - 3, 30 * Math.sign(W / 2 - x) || 30, 6); g.fillRect(x - 3, y - 3, 6, 30 * Math.sign(H / 2 - y) || 30); });
 }
 
-export function drawInfo(p, info) {
-  const { c, g } = p, W = c.width, H = c.height, tall = H > 400;   // the card of the VR base is lower than the one of the AR view
+/** `fit`: the card is only as high as what is on it. Returns how much of the canvas is in use, from the top. */
+export function drawInfo(p, info, fit = false) {
+  const { c, g } = p, W = c.width, tall = c.height > 400; let H = c.height;   // the card of the VR base is lower than the one of the AR view
+  if (fit && info) {
+    const lines = (text, lh) => Math.round(wrap(g, text, -9999, 0, W - 60, lh) / lh); F(g, 28, 'Barlow', 500); H = 144 + 36 * lines(info.body, 36) + (info.health != null ? 84 : 0); F(g, 30, 'Barlow Condensed', 700); if (info.foot) H += 12 + 34 * lines(info.foot, 34); H = Math.min(c.height, H + 14); g.clearRect(0, 0, W, c.height);
+  }
   plate(g, W, H, true);
-  if (!info) return (p.tex.needsUpdate = true);
+  if (!info) { p.tex.needsUpdate = true; return 1; }
   g.fillStyle = '#E8571B'; F(g, 24, 'IBM Plex Mono', 500); g.fillText(info.kicker, 30, 56, W - 60);
   g.fillStyle = '#EFE8D2'; F(g, 48, 'Big Shoulders Stencil Display', 800); g.fillText(info.title.toUpperCase(), 30, 112, W - 60);
   g.fillStyle = '#C9C3A4'; F(g, 28, 'Barlow', 500);
@@ -40,5 +44,5 @@ export function drawInfo(p, info) {
     y += tall ? 84 : 70;
   }
   if (info.foot) { g.fillStyle = info.footColor || '#A6A488'; F(g, 30, 'Barlow Condensed', 700); const n = Math.round((wrap(g, info.foot, -9999, 0, W - 60, 34)) / 34); wrap(g, info.foot, 30, Math.max(y + 10, tall ? H - 36 - (n - 1) * 34 : H - 70), W - 60, 34); }
-  p.tex.needsUpdate = true;
+  p.tex.needsUpdate = true; return H / c.height;
 }

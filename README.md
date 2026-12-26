@@ -55,7 +55,6 @@ INSTALLED BY THE PROJECT ITSELF (do not install these by hand)
   (AR markers), express and ws (optional Node server), qrcode, qrcode-terminal, selfsigned, lucide (icons),
   @fontsource fonts, @anthropic-ai/sdk (optional copilot).
 - The NuGet package Anthropic for C# (optional copilot), fetched at the first backend build.
-- The hand model for the finger pinch in AR (hand_landmarker.task, 7.8 MB, from Google), fetched by the first start.bat.
 All of them need internet the first time.
 
 TOOLS, OPTIONAL
@@ -95,7 +94,7 @@ STEP 4, START EVERYTHING
   Later starts are the same command and take seconds.
 
 STEP 5, SELF-TESTS
-  npm.cmd test                  expect: 24 passed, 0 failed
+  npm.cmd test                  expect: 11 passed, 0 failed
   npm.cmd run backend:test      expect: 8377 values compared, 0 different
   Optional, takes about 5 minutes and moves through the Unity app by itself, with the backend running:
   Start-Process .\RATHA-Unity-Windows\RATHA.exe -ArgumentList '-tour','C:\dev\ratha-check' -Wait
@@ -119,8 +118,10 @@ STEP 6, THE PHONE (Android)
   CHECK: I see my own room in both eyes. An orange ring lies on the floor where I look; the trigger puts the tank there.
   f. While I am in VR or AR, open http://localhost:5173/#/live on the laptop.
   CHECK: the laptop shows what I see in the headset.
-  g. In AR I hold one hand in front of the phone's camera, about 40 cm away.
-  CHECK: the message "Your hand is seen" shows. Thumb and index finger together on the tank take it, apart put it down.
+  g. In AR I look at the tank and click the trigger, look at another place on the floor and click again.
+  CHECK: the tank gets an orange outline, goes where I look and stands there after the second click.
+  h. On the bar above it I click "Take apart", then one of the parts, then "Put together", then "X-ray", then the right arrow.
+  CHECK: all parts spread out; the part I click comes to me; the tank is whole again; I see its inside; a helicopter follows.
 
 STEP 7, THE BLUETOOTH REMOTE (optional)
   I pair it in the phone's Bluetooth settings before opening the page. Stick: walk. Trigger: use what the dot points at.
@@ -146,7 +147,7 @@ DEMO ORDER
   6. On the laptop open http://localhost:5173/#/live and press Full screen: it shows what the person in the headset sees, in VR
      and in AR. One person looks, everybody else watches.
   Do one full run the day before. After the first run, laptop and phone need the same network but no internet (only voice
-  input and the optional Claude answers use it).
+  input and the optional Claude answers use it; the webcam gestures of the Digital Twin need it once per browser).
 
 TROUBLESHOOTING
 - "running scripts is disabled on this system": write npm.cmd instead of npm, and use start.bat, not start.ps1.
@@ -168,9 +169,6 @@ TROUBLESHOOTING
 - I see double in the headset: back button, Settings, then "Image spacing".
 - The laptop's Live view page stays on "No headset is on": the phone must have entered VR or AR (not only opened the page), and
   in AR "Live view" must be on (Menu, More). Laptop and phone must use the same backend.
-- AR does not react to my fingers: hold the hand 30 to 50 cm in front of the phone's camera, not in the lap, with good light and
-  the thumb and index finger visible. The file public\models\hand_landmarker.task must exist on the laptop
-  (start.bat fetches it); without it the phone needs internet once and has to enter AR again. Menu, More, "Finger pinch" must be on. The remote always works too.
 - /ar says "Enter AR (simple)" or that Chrome did not start AR: update Chrome and "Google Play Services
   for AR" in the Play Store, check that the phone is on Google's ARCore list, and allow the camera for this address (icon left
   of the address). The simple view still shows the tank, but I cannot walk round it.
@@ -192,7 +190,7 @@ By hand, with the Node server:
 ```powershell
 npm install
 npm run train      # optional: the trained model ships in public/models, this retrains it (~1–2 min)
-npm test           # 24 checks: model accuracy, anomaly detector, RUL, Bayesian diagnosis, NLP, finger pinch
+npm test           # 11 checks: model accuracy, anomaly detector, RUL, Bayesian diagnosis, NLP
 npm run dev
 ```
 
@@ -286,7 +284,7 @@ $env:RATHA_LLM = "1"   # only needed with `ant auth login`; set it in the window
 | — | **Procedure trainer** | Learn / Practice / Assess modes on the 3D model: animated part removal, pick-the-part, spec questions, voice ("next", "repeat", "select filter element") |
 | 06 | **Fault-Finding Drill** | A hidden fault and a crew complaint. Every test costs time. You are scored against the AI-optimal path |
 | 07 | **AR Field Mode** (phone) | **WebXR** hit-test placement (tabletop 1:12 or full 1:1), **ArUco marker** tracking with pose, the **camera defect inspector** (corrosion / coolant / oil), and a 3D fallback. Follows instructor casts |
-| — | **AR in the headset** (`/ar`) | The phone in a viewer with an **open front**: your real room in both eyes and the vehicle standing on your floor. Walk round it, open it, X-ray it, scan it, take parts in your hand, follow a repair guide |
+| — | **AR in the headset** (`/ar`) | The phone in a viewer with an **open front**: your real room in both eyes and the vehicle standing on your floor. Tank, troop carrier, truck, helicopter, fighter jet, drone or rocket launcher: walk round it, take it apart piece by piece, X-ray it, let the AI scan it, follow a repair guide |
 | 12 | **Live view** (`#/live`) | The laptop shows what the person in the headset sees, in the VR base and in AR: one looks, everybody else watches |
 | — | **Marker sheet** | Printable ArUco markers 0–3 for Marker AR |
 | 08 | **VR Maintenance Base** | A whole base at 1:1 scale: a hall with the 12 fleet vehicles and their live AI status, and outside a tank parade, a firing range, a helipad and a control tower. Lift out engines, replace parts, drive, fire, fly along, put out an engine fire. Runs as **WebXR headset**, **phone headset** (Cardboard, VR Box, IRUSU: see below) or **desktop** (WASD + mouse). Includes a fault drill |
@@ -335,32 +333,16 @@ The same menu in VR and AR. It never blocks the view for good:
 For a viewer whose **front cover comes off**, so the phone's camera can see out. Open `http://localhost:5173/ar` on the laptop, scan the code, take the cover off, tap *Enter AR*, allow the camera, put the phone in. The phone needs ARCore (*Google Play Services for AR*) and a current Chrome.
 
 1. Look at the floor until the **orange ring** shows. Press the trigger: the vehicle stands there. Walk round it.
-2. Look at something and press the trigger to use it. The buttons above the vehicle: **Open up**, **X-ray**, **Health**, **AI scan**, **Menu**.
-3. Click a part to read about it, click it again to take it in your hand, once more to put it back. Putting back the faulty part fits a new one and saves the repair on the server.
-4. **Hold the trigger on the vehicle** to carry it; let go to put it down. The two **round handles** on the floor before it turn it and change its size while the trigger is held.
-5. *Menu > Place* has sliders for size and turning, *Bring to me* and *Full size*. *Menu > Look* has the repair guide, *Menu > Vehicle* the other vehicles, engine, turret and lights. *Menu > Settings* moves the two images and changes how large the room and the menu look.
+2. **Move the vehicle:** look at it and click the trigger. It gets an orange outline and goes where you look. Click again: it stands there. Holding the trigger, looking and letting go does the same. The back button puts it back where it was.
+3. **Turn and resize it:** the two **round handles** on the floor before it work the same way: click, look, click.
+4. **Two quick clicks** on the vehicle use what the dot is on: hatch, turret, gun, engine deck, running gear. The label under the dot says what one click and two clicks do. The bar above the vehicle needs one click.
+5. **Next vehicle:** the two **arrows on the bar** show the vehicle before and the one after: battle tank, helicopter, troop carrier, fighter jet, truck, drone, rocket launcher. *Menu > Vehicles* goes straight to one of them.
+6. **Take apart** spreads out everything: turret, gun, wheels, tracks, engine and what is inside. **Put together** makes it a whole vehicle again. **X-ray** turns the skin into glass, so the engine, seats, tanks and ammunition inside can be seen.
+7. **Click a part** and it comes to you, turns slowly and a card says what it is. Click again, or press the back button, and it goes back to its place; the vehicle stays taken apart. Putting back the faulty part fits a new one and saves the repair on the server.
+8. **Health** colours the parts by their condition, **AI scan** finds the fault and then becomes **Repair**, the guide through the repair. Both read sensors, so they are there for the 12 vehicles of the fleet (tanks, carriers, trucks); the helicopter, jet, drone and rocket launcher have *Start engine* instead.
+9. *Menu > Place* has sliders for size and turning, *Bring to me* and *Full size*. *Menu > Controls* moves turret, gun, hatch and lights. *Menu > Settings* moves the two images and changes how large the room and the menu look.
 
 The remote's other button goes back or opens the menu; before the vehicle stands, it closes AR. Without a remote, tap the screen. The start page is one picture; after **Enter AR** the screen shows two, side by side, one for each eye (the mode called *WebXR, place on the floor* stays one picture, for a phone in the hand). The bright part of the picture is what the camera sees now; the darker part round it is what it saw before. The picture is flat and slightly late, so move slowly and have someone beside you. Without ARCore the page offers a simple view: you can turn your head, but not walk round the vehicle. On a computer it shows one picture that you turn with the mouse.
-
-### Thumb and finger instead of the trigger (AR)
-
-In AR the phone's camera also sees your hand. Hold it 30 to 50 cm in front of the camera, with the thumb and index finger visible. A ring shows where the fingers are; it closes as they come together.
-
-| I want | How |
-|---|---|
-| Move the vehicle | Put thumb and index finger together on it, move the hand, open the fingers. An outline on the floor shows where it will stand |
-| Use a button, a hatch, a part | A short pinch. The button may be under the fingers or under the dot in the middle: look at it and pinch anywhere |
-| Move a slider | Pinch on it and pull left or right |
-| Turn or resize the vehicle, move the menu | Pinch the same round handles, line and corner as with the trigger, and pull |
-| Pull a part out | *Open up*, then pinch the part and pull. Let go and it returns to its place |
-
-The remote works at the same time. *Menu > More > Finger pinch* switches it off. A hand in the lap is not seen, because the only sensor is the phone's camera.
-
-The hand is found by MediaPipe's Hand Landmarker on the phone itself; the camera pictures for this never leave it, and the library's usage reports to Google are switched off. Its model (7.8 MB) is fetched once by `start.bat` into `public/models`, and the laptop gives it to the phone. Without that copy the phone loads it from Google's server, once for each address of the laptop. By hand:
-
-```powershell
-Invoke-WebRequest https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -OutFile public\models\hand_landmarker.task
-```
 
 ### Live view: the laptop shows what the headset sees
 
@@ -374,11 +356,10 @@ Open **Live view** on the laptop (`http://localhost:5173/#/live`), then enter VR
 
 ### Where the ideas come from
 
-The behaviour of the menu, the pinch and the live view follows how others do it. No code was copied; numbers such as pinch distances and smoothing were compared and then checked with our own tests.
+The behaviour of the menu, of picking things up and of the live view follows how others do it. No code was copied; numbers such as sizes, distances and times were compared and then checked with our own tests.
 
 - Menus that follow or stay pinned, sizes and distances: Microsoft's MRTK, Meta's design guides and `facebook/immersive-web-sdk`, `pmndrs/xr`, `google/xrblocks`.
-- Look at it, pinch, pull: the WebXR *transient-pointer* specification and the WebKit articles about Apple Vision Pro.
-- Pinch from one phone camera: MediaPipe's documentation, `google/xrblocks`, `NNTin/my-home`, `brenpoly/CardboardXR`, `lucky-toast/webxr-apartment-demo`, `yessGlory17/android-vision`. Smoothing: the *One Euro filter* (Casiez, Roussel, Vogel, 2012).
+- Look at it, select it, drag it: the WebXR *transient-pointer* specification and the WebKit articles about Apple Vision Pro.
 
 Global features: command palette (`Ctrl+K`), voice commands (`V`), narration, copilot (`/`), night theme, and phone pairing by QR.
 
@@ -409,7 +390,7 @@ Shipped model metrics (held-out *units*, not just held-out windows) are in `ml/r
 7. **Vibration Lab**: phone as sensor on a running fan or engine; learn the baseline, then disturb it and watch the novelty alarm.
 8. **VR Bay** (desktop, or the phone in a headset): walk to a bay and run the fault drill.
 9. **Model Lab**: what-if simulator, then retrain live in the browser.
-10. **Two people, one tank**: one person wears the headset in AR and carries the tank with thumb and finger, the laptop shows it on **Live view**.
+10. **Two people, one tank**: one person wears the headset in AR and moves the tank with look and click, the laptop shows it on **Live view**. *Take apart* and a click on the engine make a good last picture.
 
 ## Project layout
 
@@ -419,7 +400,7 @@ unity/    Unity app (C#): Assets/Scripts, shaders, exported vehicle models, buil
 server/   Express + WebSocket hub, fleet simulator, store, copilot
 shared/   catalog, physics sim, features, NN, PdM engine, diagnosis, knowledge base (used by server + browser)
 ml/       train.mjs (offline training), selftest.mjs, reports/
-src/      core (router, net, ui), three (stage, vehicle models, viewer), xr (headset, remote, menu, AR in the headset, finger pinch, live view, aruco, inspect),
+src/      core (router, net, ui), three (stage, vehicle models, viewer), xr (headset, remote, menu, AR in the headset, live view, aruco, inspect),
           features (copilot, manual, gestures, training), pages/*, ml/worker.js, styles
 public/   models (trained bundle + metrics), vendor/aruco
 data/     runtime store (work orders, results, defect photos)
@@ -428,8 +409,8 @@ data/     runtime store (work orders, results, defect photos)
 ## Known limits
 
 - The Unity app is a Windows desktop build. Its headset view is a side-by-side picture for a phone-style viewer or a projector demo; it has no OpenXR support and has not been tried in a headset. Phone AR stays in the WebXR app.
-- The phone headset mode has been used on one Android phone with a Bluetooth remote. The newest stick handling has only been tested with simulated input. Placing a vehicle on the floor in phone AR has worked on that phone. AR in the headset (`/ar`) has worked on that phone too. The new headset menu (pin, minimise, resize) and the handles that turn and size the vehicle have so far only been tested with a simulated phone and room.
-- **Finger pinch and live view are new.** They have been tested with a simulated phone, room and hand, and the hand detector with photos of real hands, but not yet on a real phone in a headset. How warm the phone gets and how many pictures a second remain with two eyes, hand detection and live view together is not measured. Pinching needs light; a hand very near the camera may be out of focus. On other phones the detector may be slower.
+- The phone headset mode has been used on one Android phone with a Bluetooth remote. The newest stick handling has only been tested with simulated input. Placing a vehicle on the floor in phone AR has worked on that phone. AR in the headset (`/ar`) has worked on that phone too. The new headset menu (pin, minimise, resize) and moving, turning and resizing the vehicle with clicks, taking it apart, the X-ray view and the four new vehicles in AR have so far only been tested with a simulated phone, room and remote.
+- **The live view is new.** It has run once with a real phone in AR (30 pictures a second stayed on the phone while somebody watched). How warm the phone gets over a longer time is not measured.
 - Marker AR and WebXR headsets have not been tested on a real device: expect to tune marker size and inspector sensitivity on yours.
 - The defect inspector is colour-based, not a trained detector. Lighting affects it.
 - Claude copilot answers are untested without credentials; the offline BM25 copilot always works.

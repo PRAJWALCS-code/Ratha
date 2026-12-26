@@ -6,6 +6,5 @@ export default defineConfig({
     chunkSizeWarningLimit: 1600,
   },
   worker: { format: 'es' },
-  optimizeDeps: { exclude: ['@mediapipe/tasks-vision'] },   // it is loaded inside a worker
   server: { fs: { strict: false } },
 });

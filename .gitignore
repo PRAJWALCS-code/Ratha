@@ -18,6 +18,3 @@ obj/
 /unity/*.sln*
 /RATHA-Unity-Windows/
 /RATHA-Unity-Windows.zip
-# hand model, fetched by start.ps1
-public/models/*.task
-public/models/*.part

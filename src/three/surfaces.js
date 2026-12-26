@@ -6,6 +6,8 @@
 //   6 subsurface         thinMaterial(): cloth lit from behind
 //   8 water caustics     light from the wash pit rippling over what stands beside it
 //   9 fresnel rim light  a bright edge where a surface turns away from the eye
+//  10 aircraft skin      { air: true }: smooth paint under a clear coat with fine metal flakes, mirrored surroundings, panel lines and rivets;
+//                        no grain, rust or dust
 import * as THREE from 'three';
 
 export const KIND = { METAL: 0, PAINT: 1, RUBBER: 2, GLASS: 3, CANVAS: 4, FINS: 5, WALL: 6 };
@@ -112,6 +114,13 @@ const FRAG_HEAD = `
   uniform sampler2D uGrunge, uNrm, uCaus; uniform float uTime, uCamo, uDust; uniform vec3 uCamoB, uCamoC, uRim; uniform vec4 uTint, uPool; uniform float uScan; uniform vec3 uToSun; uniform mat3 normalMatrix;
   vec2 sUV; vec3 sT, sB, sTex; vec4 sG, sF; float sChip, sDust, sAO;
   float isKind(float k) { return 1.0 - step(0.5, abs(vSurf.z - k)); }
+  #ifdef AIR
+    uniform vec4 uBlur; float sSkin, sLine;
+    // a line of half width w, repeated; thinner than a pixel it gets fainter instead of flickering
+    float ruled(float v, float every, float w) { float d = abs(fract(v / every) - 0.5) * every, px = max(fwidth(v), 1e-5); return clamp((w - (0.5 * every - d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px); }
+    float hash1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
+    vec3 hash3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+  #endif
   ${CAUSTIC_GLSL}
   ${SUN_GLSL}`;
 const FRAG_COLOR = `{
@@ -120,6 +129,26 @@ const FRAG_COLOR = `{
     if (a.y >= a.x && a.y >= a.z) { sUV = vP.xz; sT = vec3(1,0,0); sB = vec3(0,0,1); }
     else if (a.x >= a.z) { sUV = vP.zy; sT = vec3(0,0,1); sB = vec3(0,1,0); }
     else { sUV = vP.xy; sT = vec3(1,0,0); sB = vec3(0,1,0); }
+  #ifdef AIR
+    float paint = isKind(1.0), rough = isKind(2.0) + isKind(4.0); sSkin = paint + isKind(3.0); sChip = 0.0; sF = vec4(0.5, 0.5, 0.0, 0.5);
+    sG = texture2D(uGrunge, sUV * 0.13); sTex = mix(vec3(0.5, 0.5, 1.0), texture2D(uNrm, sUV * 1.5).rgb, rough);
+    vec3 c = diffuseColor.rgb;
+    // two sprayed colours: large calm shapes with soft edges
+    float m = 0.5 * (textureLod(uGrunge, vP.xz * 0.085 + 0.13, 3.0).r + textureLod(uGrunge, vP.xy * vec2(0.085, 0.12) + 0.57, 3.0).r);
+    c = mix(c, uCamoB, uCamo * paint * smoothstep(0.515, 0.545, m)); c = mix(c, uCamoC, uCamo * paint * smoothstep(0.445, 0.415, m));
+    // the air leaves faint streaks from front to back
+    c *= 0.95 + 0.10 * sG.r; c *= 1.0 - paint * 0.10 * smoothstep(0.5, 0.9, texture2D(uGrunge, vec2(vP.x * 0.045, (vP.y + vP.z) * 0.55)).g);
+    // sheets of metal: a seam every metre or so, the seams along the body shifted from sheet to sheet, a row of rivets beside each
+    float sheet = floor(sUV.x / 1.15), along = sUV.y + hash1(sheet) * 0.8, on = paint * (1.0 - step(a.y + a.z, a.x));
+    float s1 = ruled(sUV.x, 1.15, 0.008), s2 = ruled(along, 0.82, 0.007) * smoothstep(0.955, 0.985, max(a.y, a.z));   /* lengthwise only on flat sides: on a curve they would break off */ sLine = on * max(s1, s2);
+    vec2 rv = vec2(abs(abs(fract(sUV.x / 1.15) - 0.5) * 1.15 - 0.575) - 0.045, (fract(sUV.y / 0.09) - 0.5) * 0.09); float px = max(length(fwidth(sUV)), 1e-5);
+    float rivet = on * clamp((0.009 - length(rv)) / px + 0.5, 0.0, 1.0) * min(1.0, 0.012 / px);
+    c *= 1.0 - 0.62 * sLine - 0.3 * rivet; c *= 1.0 + 0.16 * on * ruled(sUV.x - 0.014, 1.15, 0.006);   // and its far edge catches the light
+    sDust = uDust * smoothstep(0.9, 0.0, vW.y) * rough * 0.5;
+    diffuseColor.rgb = mix(c, uTint.rgb, uTint.a); diffuseColor.a *= 1.0 - uBlur.w * smoothstep(0.1, 0.16, length(vP * uBlur.xyz));
+    sAO = mix(1.0, vSurf.w, 0.85);
+  }
+  #else
     sG = texture2D(uGrunge, sUV * 0.23); sF = texture2D(uGrunge, sUV * 1.6 + 0.31); sTex = texture2D(uNrm, sUV * 1.5).rgb;
     float paint = isKind(1.0), wall = isKind(6.0);
     vec3 c = diffuseColor.rgb;
@@ -140,7 +169,8 @@ const FRAG_COLOR = `{
     c *= 1.0 - isKind(5.0) * 0.6 * step(0.5, fract(vP.y * 58.0));
     diffuseColor.rgb = mix(c, uTint.rgb, uTint.a);
     sAO = vSurf.w * (0.82 + 0.18 * sTex.b) * mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 1.4, vW.y), wall);
-  }`;
+  }
+  #endif`;
 
 function hook(mat, uniforms, { vert = '', frag = {} } = {}) {
   mat.onBeforeCompile = s => {
@@ -160,23 +190,36 @@ function hook(mat, uniforms, { vert = '', frag = {} } = {}) {
       .replace('#include <opaque_fragment>', `{
           float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
           outgoingLight += uRim * (1.0 - 0.8 * uNight * (1.0 - indoors(vW))) * rim * sAO * (0.25 + 0.75 * max(vN0.y, 0.0)) * (1.0 - isKind(6.0));
+          #if defined(AIR) && defined(USE_ENVMAP)
+          {   // the clear coat: a thin glossy layer over the paint that mirrors the surroundings, more the flatter one looks at it
+            vec3 E = normalize(vViewPosition); float f = (0.045 + 0.955 * pow(1.0 - saturate(dot(normal, E)), 5.0)) * sSkin * (1.0 - 0.7 * sLine) * sAO;
+            outgoingLight = outgoingLight * (1.0 - f) + getIBLRadiance(E, normal, mix(0.16, 0.05, isKind(3.0))) * f * mix(1.0, skyAt(vW), 0.6);
+            #if NUM_DIR_LIGHTS > 0
+              vec3 H = normalize(E + directionalLights[0].direction); float lit = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / (0.25 * dot(diffuseColor.rgb, vec3(1.0)) + 0.01), 0.0, 1.0);
+              outgoingLight += directionalLights[0].color * lit * f * 9.0 * pow(saturate(dot(normal, H)), 420.0);
+              // flakes: every little cell leans its own way and flashes when it mirrors the sun; only where a cell is larger than a pixel
+              vec2 q = sUV * 190.0; float seen = 1.0 - smoothstep(0.35, 0.9, length(fwidth(q)));
+              if (seen > 0.01) { vec3 r = hash3(floor(q) + 40.0), n2 = normalize(normal + 0.5 * (r - 0.5)); outgoingLight += directionalLights[0].color * lit * seen * isKind(1.0) * (diffuseColor.rgb + 0.05) * 0.45 * pow(saturate(dot(n2, H)), 160.0) * smoothstep(0.5, 0.15, length(fract(q) - 0.5)); }
+            #endif
+          }
+          #endif
           float near = (1.0 - smoothstep(0.0, 3.4, poolDistance(vW.xz))) * smoothstep(2.6, 0.3, vW.y) * (1.0 - max(vN0.y, 0.0));
           if (near > 0.01) outgoingLight += vec3(0.45, 0.78, 0.72) * caustic(vec2(vW.x + vW.z, vW.y * 1.3) * 1.4) * near * (0.04 + diffuseColor.rgb);
           if (uScan > -9.0) { float q = vW.y - uScan; vec2 g = abs(fract(vP.xz * 4.0) - 0.5); outgoingLight += vec3(1.0, 0.36, 0.10) * (2.6 * exp(-abs(q) * 26.0) + 0.5 * exp(-max(q, 0.0) * 2.2) * step(0.0, q) * step(0.46, max(g.x, g.y))); }   // inspection drone
           ${frag.end || ''}
         }\n#include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'ratha-surface' + (frag.end ? '-thin' : '');
+  mat.customProgramCacheKey = () => 'ratha-surface' + (frag.end ? '-thin' : '') + (mat.defines.AIR ? '-air' : '');
   return mat;
 }
 
 /** The one material for vehicles, parts and the building; per-vertex data says what each piece is made of. */
-export function surfaceMaterial({ camo = null, dust = 1 } = {}) {
+export function surfaceMaterial({ camo = null, dust = 1, air = false } = {}) {
   const own = {
     uCamo: { value: camo ? 1 : 0 }, uCamoB: { value: new THREE.Color(camo?.[0] ?? 0) }, uCamoC: { value: new THREE.Color(camo?.[1] ?? 0) },
     uTint: { value: new THREE.Vector4(0, 0, 0, 0) }, uDust: { value: dust }, uScan: { value: -99 },
   };
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }); if (air) { m.defines.AIR = 1; own.uBlur = { value: new THREE.Vector4(0, 0, 0, 0) }; }   // uBlur: how much of the blades is lost in their own speed
   m.userData.own = own;
   return hook(m, { ...surfaceUniforms(), ...own });
 }
@@ -208,20 +251,20 @@ export function thinMaterial({ map = null, wave = 0 } = {}) {
 // ---------- merging many small shapes into one draw call ----------
 const _c = new THREE.Color(), _n = new THREE.Matrix3(), _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _one = new THREE.Vector3(1, 1, 1);
 export class Batch {
-  constructor() { this.items = []; }
+  constructor() { this.items = []; this.tag = ''; }   // what is added while `tag` is set can be cut out again later (cutOut in shapes.js)
   /** Adds a geometry with its placement and what it is made of. `at` = [x, y, z], `rot` = Euler angles. */
   add(geo, look, at = [0, 0, 0], rot = null) {
     _m.compose(_v.set(...at), rot ? _q.setFromEuler(_e.set(...rot)) : _q.identity(), _one);
     return this.addMatrix(geo, look, _m);
   }
-  addMatrix(geo, look, matrix) { this.items.push({ geo, look, m: matrix.clone() }); return this; }
+  addMatrix(geo, look, matrix) { this.items.push({ geo, look, m: matrix.clone(), tag: this.tag }); return this; }
   get empty() { return !this.items.length; }
   build() {
     let nv = 0, ni = 0;
     for (const { geo } of this.items) { const p = geo.attributes.position; nv += p.count; ni += geo.index ? geo.index.count : p.count; }
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), surf = new Float32Array(nv * 4), idx = new Uint32Array(ni);
-    let v = 0, i = 0;
-    for (const { geo, look, m } of this.items) {
+    let v = 0, i = 0; const cuts = [];
+    for (const { geo, look, m, tag } of this.items) {
       const p = geo.attributes.position, n = geo.attributes.normal; _n.getNormalMatrix(m); _c.set(look.color);
       const flip = m.determinant() < 0;
       for (let k = 0; k < p.count; k++) {
@@ -232,9 +275,9 @@ export class Batch {
       }
       const c = geo.index ? geo.index.count : p.count;
       for (let k = 0; k < c; k++) { const kk = flip ? k - (k % 3) + (2 - (k % 3)) : k; idx[i + k] = v + (geo.index ? geo.index.getX(kk) : kk); }
-      v += p.count; i += c;
+      const cut = cuts.at(-1)?.tag === tag ? cuts.at(-1) : (cuts.push({ tag, v0: v, i0: i }), cuts.at(-1)); v += p.count; i += c; cut.v1 = v; cut.i1 = i;
     }
-    const g = new THREE.BufferGeometry();
+    const g = new THREE.BufferGeometry(); g.userData.cuts = cuts;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); g.computeBoundingBox();

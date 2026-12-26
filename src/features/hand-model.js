@@ -1,6 +1,5 @@
-// The model that finds hands (MediaPipe Hand Landmarker, 7.8 MB). A copy in public/models on the laptop is used if there is one (start.bat fetches it),
-// otherwise Google's address: once, after that the browser keeps it for as long as the laptop has the same address.
-const PLACES = ['/models/hand_landmarker.task', 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'];
+// The model that finds hands before the laptop's webcam (MediaPipe Hand Landmarker, 7.8 MB). It comes from Google's address once; after that the browser keeps it.
+const PLACE = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 /** Fetches a file, but gives up on a network that does not answer. */
 async function load(url) {
@@ -9,11 +8,9 @@ async function load(url) {
 }
 export async function handModel() {
   const store = await globalThis.caches?.open('ratha-models').catch(() => null);
-  for (const url of PLACES) {
-    const kept = await store?.match(url).catch(() => null); if (kept) return new Uint8Array(await kept.arrayBuffer());
-    const b = await load(url); if (!b) continue; await store?.put(url, new Response(b.slice(0))).catch(() => {}); return new Uint8Array(b);
-  }
-  throw new Error('the hand model could not be loaded: it needs internet once');
+  const kept = await store?.match(PLACE).catch(() => null); if (kept) return new Uint8Array(await kept.arrayBuffer());
+  const b = await load(PLACE); if (!b) throw new Error('the hand model could not be loaded: it needs internet once');
+  await store?.put(PLACE, new Response(b.slice(0))).catch(() => {}); return new Uint8Array(b);
 }
 
 /** The library reports how it is used to Google every minute (no pictures). Nobody was asked about that here, so it stays off. Call it before the finder is made. */

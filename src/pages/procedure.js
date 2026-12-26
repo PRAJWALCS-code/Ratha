@@ -4,6 +4,7 @@ import { state } from '../core/state.js';
 import { send } from '../core/net.js';
 import { go } from '../core/router.js';
 import { toast } from '../core/ui.js';
+import { fitControls } from '../core/phone.js';
 import { registerVoice, speak } from '../core/voice.js';
 import { createViewer } from '../three/viewer.js';
 import { PART_LABELS } from '../three/vehicle.js';
@@ -23,7 +24,7 @@ export async function mount(page, { params, query }) {
   reset();
 
   page.innerHTML = `
-  <div class="row wrap" style="margin-bottom:12px">
+  <div class="row wrap proc-head" style="margin-bottom:12px">
     <a class="btn sm ghost" href="#/academy">${icon('arrow-left', 'sm')}Academy</a>
     <div><div class="mono" style="font-size:11.5px;color:var(--signal-ink)">${proc.id} · ${esc(skill.name)} · L${proc.level} · ${proc.mins} min</div><div class="vname" style="font-size:20px">${esc(proc.title)}</div></div>
     <span class="sp"></span>
@@ -49,7 +50,7 @@ export async function mount(page, { params, query }) {
   $('[data-type]', page).value = type;
 
   const viewer = createViewer($('[data-vp]', page), { type, hullNo: veh?.hull || '', callouts: false, onPick: pick, onHover: h => { $('[data-hover]', page).innerHTML = h && mode === 'learn' ? `<span class="tag ink">${esc(h.label)}</span>` : ''; } });
-  viewer.model.setXray(true);
+  viewer.model.setXray(true); fitControls(viewer.stage.controls);
 
   // ---- part animation state (cumulative up to current step) ----
   function applyState(i) {
@@ -84,7 +85,7 @@ export async function mount(page, { params, query }) {
     card.innerHTML = `
       <div class="row" style="align-items:flex-end;justify-content:space-between"><div class="step-no">${String(idx + 1).padStart(2, '0')}<small>/ ${String(n).padStart(2, '0')}</small></div><span class="tag ${s.act === 'remove' ? 'signal' : s.act === 'install' ? 'olive' : 'ink'}">${ACT_VERB[s.act]}</span></div>
       <div class="stepper">${proc.steps.map((_, k) => `<i data-k="${k}" class="${k === idx ? 'cur' : st[k].found || (learn && k < idx) ? (st[k].first === false ? 'err' : 'done') : ''}" title="Step ${k + 1}"></i>`).join('')}</div>
-      ${!learn && !found ? `<div class="task-prompt">${icon('crosshair')}${mode === 'practice' ? `Select the <u>${esc(partLabel(s.part))}</u> in the 3D view` : 'Select the part this step acts on'}</div>` : ''}
+      ${!learn && !found ? `<div class="task-prompt">${icon('crosshair')}<span>${mode === 'practice' ? `Select the <u>${esc(partLabel(s.part))}</u> in the 3D view` : 'Select the part this step acts on'}</span></div>` : ''}
       <p class="step-text">${esc(s.t)}</p>
       ${s.warn ? `<div class="callout warning"><div class="ct">${icon('octagon-alert', 'sm')}Warning</div><p>${esc(s.warn)}</p></div>` : ''}
       ${s.caution ? `<div class="callout caution"><div class="ct">${icon('triangle-alert', 'sm')}Caution</div><p>${esc(s.caution)}</p></div>` : ''}

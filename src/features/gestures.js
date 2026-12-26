@@ -2,8 +2,8 @@
 // Pinch + move = orbit, pinch spread/close with two hands = zoom, open palm = explode, fist = assemble.
 // Rationale: technicians wearing gloves / with dirty hands can drive the 3D manual without touching it.
 import { el } from '../core/dom.js';
+import { handModel, noReports } from './hand-model.js';
 
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const LINKS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -20,8 +20,8 @@ function classify(lm) {
 export async function startGestures(container, { onRotate, onZoom, onPalm, onFist } = {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera API unavailable (needs HTTPS or localhost).');
   const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision');
-  const fileset = await FilesetResolver.forVisionTasks('/vendor/mediapipe');
-  const lmk = await HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
+  noReports(); const [fileset, model] = await Promise.all([FilesetResolver.forVisionTasks('/vendor/mediapipe'), handModel()]);
+  const lmk = await HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: model, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false });
   const box = container.appendChild(el(`<div class="gest-cam"><video playsinline muted></video><canvas width="320" height="240"></canvas><div class="lbl">Show your hand…</div></div>`));
   const video = box.querySelector('video'), cv = box.querySelector('canvas'), ctx = cv.getContext('2d'), lbl = box.querySelector('.lbl');

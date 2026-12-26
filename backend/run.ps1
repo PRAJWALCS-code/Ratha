@@ -18,6 +18,10 @@ if ($Test) {
     exit $LASTEXITCODE
 }
 if (-not (Test-Path "$PSScriptRoot\..\dist\index.html")) { Write-Warning 'Web app not built yet: run "npm install" and "npm run build" to serve it from here.' }
+else {
+    $newest = Get-ChildItem "$PSScriptRoot\..\src", "$PSScriptRoot\..\shared" -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($newest.LastWriteTime -gt (Get-Item "$PSScriptRoot\..\dist\index.html").LastWriteTime) { Write-Warning 'The web app has changed since it was built: run "npm run build", or the browser shows the old one.' }
+}
 $port = if ($env:PORT) { [int]$env:PORT } else { 5173 }
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "Port $port is already in use: the backend (or the Node server) is probably running already. Open http://localhost:$port/backend" }
 & $dotnet build "$PSScriptRoot\Ratha.Server" -c Release -v q -nr:false

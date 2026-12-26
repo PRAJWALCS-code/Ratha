@@ -4,6 +4,8 @@ import { state, on } from '../core/state.js';
 import { api, send } from '../core/net.js';
 import { go } from '../core/router.js';
 import { toast } from '../core/ui.js';
+import { fitControls, say, statusName } from '../core/phone.js';
+import { unfold } from '../core/fold.js';
 import { registerVoice, speak } from '../core/voice.js';
 import { createViewer } from '../three/viewer.js';
 import { PART_LABELS, COMP_NUM } from '../three/vehicle.js';
@@ -25,7 +27,7 @@ export async function mount(page, { params }) {
     <select class="input" data-veh style="width:auto;min-width:220px">${FLEET.map(v => `<option value="${v.id}">${v.name} · ${VEHICLE_TYPES[v.type].name}</option>`).join('')}</select>
     <span data-status></span><span class="mono dim" style="font-size:12px" data-sub></span>
     <span class="sp"></span>
-    <button class="btn sm" data-cast>${icon('cast', 'sm')}Cast to phone AR</button>
+    <button class="btn sm" data-cast>${icon('cast', 'sm')}${say('Cast to phone AR', 'Cast to AR')}</button>
     <a class="btn sm" data-dx>${icon('stethoscope', 'sm')}Diagnose</a>
     <a class="btn sm accent" data-proc>${icon('list-checks', 'sm')}Repair task</a>
   </div>
@@ -46,13 +48,13 @@ export async function mount(page, { params }) {
       </div>
     </div></section>
     <div class="twin-side">
-      <section class="plate"><div class="plate-h"><h3>${icon('brain', 'sm')}AI assessment</h3><span class="fig" data-upd></span></div><div class="plate-b" data-assess></div></section>
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('brain', 'sm')}AI assessment</h3><span class="fig" data-upd></span></div><div class="plate-b" data-assess></div></section>
       <section class="plate"><div class="plate-h"><h3>${icon('list-tree', 'sm')}Components</h3><span class="fig">CLICK TO INSPECT</span></div><div class="plate-b tight complist" data-comps></div></section>
     </div>
   </div>
-  <section class="plate" style="margin-top:16px" data-compcard></section>
+  <section class="plate" style="margin-top:16px" data-compcard data-open data-fold="part"></section>
   <div class="grid g2" style="margin-top:16px">
-    <section class="plate"><div class="plate-h"><h3>${icon('chart-line', 'sm')}<span data-sname>Sensor trend</span></h3><span class="tools"><div class="seg" data-tmode><button data-m="raw" class="on">Measured vs expected</button><button data-m="z">Residual z</button></div></span></div><div class="plate-b"><div data-trend></div><div class="fig-cap" style="margin-top:6px" data-tcap></div></div></section>
+    <section class="plate" data-fold="trend"><div class="plate-h"><h3>${icon('chart-line', 'sm')}<span data-sname>Sensor trend</span></h3><span class="tools"><div class="seg" data-tmode><button data-m="raw" class="on">Measured vs expected</button><button data-m="z">Residual z</button></div></span></div><div class="plate-b"><div data-trend></div><div class="fig-cap" style="margin-top:6px" data-tcap></div></div></section>
     <section class="plate"><div class="plate-h"><h3>${icon('heart-pulse', 'sm')}Health index</h3><span class="fig">FIG 6 · LAST 200 ENGINE-H</span></div><div class="plate-b"><div data-hi></div><div class="fig-cap" style="margin:10px 0 4px">Remaining useful life · 90% prediction band (hours)</div><div data-rul></div></div></section>
   </div>
   <div class="grid g2" style="margin-top:16px">
@@ -66,6 +68,8 @@ export async function mount(page, { params }) {
     onPick: hit => { if (!hit || hit.comp === 'hull') { select(null); return; } select(hit.comp, hit.part); },
     onHover: h => { $('[data-hover]', page).innerHTML = h ? `<span class="tag ink">${esc(h.label)}</span>` : ''; },
   });
+
+  fitControls(viewer.stage.controls);
 
   // ---------- charts ----------
   const trend = lineChart($('[data-trend]', page), { series: [], height: 230, xFmt: v => v.toFixed(0) + 'h', xName: 'engine-h', xLabel: 'engine-hours relative to now' });
@@ -82,7 +86,7 @@ export async function mount(page, { params }) {
   function render() {
     if (!d) return;
     const a = d.assessment;
-    $('[data-status]', page).innerHTML = `<span class="tag ${d.status.toLowerCase()}"><span class="dot ${d.status}"></span>${d.status}</span>`;
+    $('[data-status]', page).innerHTML = `<span class="tag ${d.status.toLowerCase()}"><span class="dot ${d.status}"></span>${statusName(d.status)}</span>`;
     $('[data-sub]', page).textContent = `${d.hull} · ${d.typeInfo.role} · ${d.hours} engine-h · ${d.climate} / ${d.mix}`;
     $('[data-fig]', page).textContent = `FIG 4 · ${d.name} · ${d.typeInfo.name}`;
     $('[data-upd]', page).textContent = 'UPDATED ' + fmt.time(Date.now());
@@ -98,7 +102,7 @@ export async function mount(page, { params }) {
     $('[data-assess]', page).innerHTML = `
       <div class="row" style="align-items:center;gap:14px">
         <div>${gaugeSVG(a.hi, { size: 130, label: 'HEALTH INDEX' })}</div>
-        <dl class="kv grow"><dt>Status</dt><dd><b>${d.status}</b> · ${d.status === 'FMC' ? 'Fully mission capable' : d.status === 'PMC' ? 'Partially mission capable' : 'Not mission capable'}</dd>
+        <dl class="kv grow"><dt>Status</dt><dd>${say(`<b>${d.status}</b> · `, '')}${d.status === 'FMC' ? 'Fully mission capable' : d.status === 'PMC' ? 'Partially mission capable' : 'Not mission capable'}</dd>
           <dt>Anomaly</dt><dd class="mono">${a.anomaly.score.toFixed(2)}× threshold ${a.anomaly.alarm ? '<span class="tag warning" style="height:18px">ALARM</span>' : ''}</dd>
           <dt>RUL</dt><dd class="mono">${a.rul ? `${Math.round(a.rul.mean)} h <span class="dim">[${Math.round(a.rul.lo)}–${Math.round(a.rul.hi)}]</span>` : '> 300 h'}</dd></dl>
       </div>
@@ -120,7 +124,7 @@ export async function mount(page, { params }) {
     if (!selSensor || SENSOR_BY_ID[selSensor].comp !== cid) selSensor = sens[0]?.id || selSensor;
     const last = d.last;
     box.innerHTML = `<div class="plate-h"><h3><span class="pill-num">${COMP_NUM[cid]}</span>${esc(c.name)}</h3><span class="tag ${h >= 0.75 ? 'ok' : h >= 0.45 ? 'caution' : 'warning'}">${Math.round(h * 100)}% health</span><span class="tools"><button class="btn sm ghost" data-focus>${icon('focus', 'sm')}Focus</button><button class="btn sm ghost" data-castc>${icon('cast', 'sm')}Cast</button></span></div>
-      <div class="plate-b grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px">
+      <div class="plate-b grid one" style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px">
         <div class="col" style="gap:8px"><p style="margin:0">${esc(c.desc)}</p>
           <div class="fig-cap">Sub-assemblies</div><div class="chips">${c.parts.map(p => `<span class="chip" data-part="${cid}.${p}">${esc(PART_LABELS[cid + '.' + p] || p)}</span>`).join('')}</div>
           <div class="fig-cap">Failure modes & tasks</div>${faults.map(f => `<div class="row" style="justify-content:space-between;border-bottom:1px dashed var(--rule-2);padding:4px 0"><span>${esc(f.name)} <span class="mono dim" style="font-size:11px">${(d.assessment.probs[f.id] * 100).toFixed(1)}%</span></span><a class="btn sm" href="#/procedure/${f.proc}?vehicle=${id}">${f.proc}</a></div>`).join('') || '<span class="dim">—</span>'}
@@ -188,13 +192,14 @@ export async function mount(page, { params }) {
     if (comp) viewer.focus(part && part.includes('.') ? part : comp);
     if (comp) { const s = SENSORS.find(x => x.comp === comp && !x.op); if (s) selSensor = s.id; }
     if (d) { render(); }
+    if (comp) unfold($('[data-compcard] .plate-h', page));
   }
 
   // ---------- events ----------
   $('[data-veh]', page).onchange = e => { id = e.target.value; sel = null; history.replaceState(null, '', '#/twin/' + id); load(true); };
   $('[data-comps]', page).onclick = e => { const r = e.target.closest('[data-c]'); if (r) select(r.dataset.c === sel ? null : r.dataset.c); };
   page.addEventListener('click', e => {
-    const s = e.target.closest('[data-s]'); if (s && s.closest('[data-compcard]')) { selSensor = s.dataset.s; renderComp(); renderTrend(); }
+    const s = e.target.closest('[data-s]'); if (s && s.closest('[data-compcard]')) { selSensor = s.dataset.s; renderComp(); renderTrend(); unfold($('[data-trend]', page)); }
     const p = e.target.closest('[data-part]'); if (p) { viewer.model.highlight([p.dataset.part]); viewer.focus(p.dataset.part); }
     if (e.target.closest('[data-focus]')) viewer.focus(sel);
     if (e.target.closest('[data-castc]')) cast(sel);

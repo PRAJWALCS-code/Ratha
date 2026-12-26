@@ -15,17 +15,17 @@ export async function mount(page) {
     const assess = att.filter(a => a.mode === 'assess');
     const avg = assess.length ? assess.reduce((s, a) => s + a.score, 0) / assess.length : null;
     page.innerHTML = `
-    <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px" data-top>
+    <div class="grid one" style="grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px" data-top>
       <section class="plate"><div class="plate-h"><h3>${icon('radar', 'sm')}Skill mastery · ${esc(state.me?.name || 'Guest')}</h3><span class="fig">BAYESIAN KNOWLEDGE TRACING</span></div>
         <div class="plate-b">${radarSVG(SKILLS.map(s => ({ label: s.name.split(' ')[0], v: p.mastery[s.id] })), { size: 320 })}
           <div class="legend-inline" style="justify-content:center;margin-top:4px"><span><i style="background:var(--s1)"></i>P(skill mastered)</span><span><i style="background:none;border:1.5px dashed var(--ok)"></i>Mastery threshold 95%</span></div></div></section>
       <div class="col" style="gap:16px">
-        <div class="grid g3">
+        <div class="grid g3 trio">
           <div class="plate kpi"><span class="lab">${icon('award', 'sm')}Certified skills</span><span class="val">${p.certs.length}<small>/ ${SKILLS.length}</small></span><span class="sub">mastery ≥ ${MASTERED * 100}%</span></div>
           <div class="plate kpi"><span class="lab">${icon('clipboard-check', 'sm')}Assessments</span><span class="val">${assess.length}</span><span class="sub">${avg != null ? 'avg score ' + Math.round(avg * 100) + '%' : 'none yet'}</span></div>
           <div class="plate kpi"><span class="lab">${icon('timer', 'sm')}Practice time</span><span class="val">${Math.round(att.reduce((s, a) => s + (a.seconds || 0), 0) / 60)}<small>min</small></span><span class="sub">${att.length} sessions</span></div>
         </div>
-        <section class="plate dark"><div class="plate-h"><h3>${icon('sparkles', 'sm')}Recommended next</h3><span class="fig" style="color:#A6A488">ADAPTIVE</span></div>
+        <section class="plate dark" data-open><div class="plate-h"><h3>${icon('sparkles', 'sm')}Recommended next</h3><span class="fig" style="color:#A6A488">ADAPTIVE</span></div>
           <div class="plate-b"><div class="row wrap" style="gap:16px"><div class="grow"><div class="mono" style="color:var(--signal);font-size:12px">${rec.proc.id}</div><div class="vname" style="font-size:24px;color:#EFE8D2">${esc(rec.proc.title)}</div><div style="color:#B9B79A;font-size:13.5px">${esc(rec.why)}</div></div>
             <div class="row" style="gap:6px"><a class="btn accent" href="#/procedure/${rec.proc.id}?mode=learn">${icon('book-open', 'sm')}Learn</a><a class="btn primary" href="#/procedure/${rec.proc.id}?mode=practice">${icon('hand', 'sm')}Practice</a></div></div></div></section>
         <section class="plate"><div class="plate-h"><h3>${icon('award', 'sm')}Certificates</h3></div><div class="plate-b grid g2" style="gap:10px">${p.certs.length ? p.certs.map(c => `<div class="cert"><span class="stamp ok" style="font-size:16px">CERT</span><div><b class="cond up" style="letter-spacing:.08em">${esc(SKILLS.find(s => s.id === c.skill).name)}</b><div class="mono dim" style="font-size:11px">${new Date(c.ts).toLocaleDateString()} · ${esc(state.me?.name || 'Guest')}</div></div></div>`).join('') : '<div class="empty" style="grid-column:1/-1">Reach 95% mastery in a skill (pass assessments) to earn its certificate.</div>'}</div></section>
@@ -50,7 +50,6 @@ export async function mount(page) {
       <section class="plate"><div class="plate-h"><h3>${icon('trophy', 'sm')}Unit leaderboard</h3><span class="fig">ASSESSMENTS + DRILLS</span></div><div class="plate-b flush" data-lb style="max-height:340px;overflow:auto"></div></section>
     </div>`;
     $('[data-f]', page).onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.v; render(); } };
-    if (innerWidth < 1000) $('[data-top]', page).style.gridTemplateColumns = 'minmax(0,1fr)';
     leaderboard();
   }
   async function leaderboard() {

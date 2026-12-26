@@ -8,6 +8,8 @@ import { PdMEngine } from '../shared/pdm.js';
 import { FAULTS, SIM } from '../shared/catalog.js';
 import { makeRng, sampleCondition, readSensors } from '../shared/sim.js';
 import { Diagnoser, DX_FAULTS, oracle, optimalPath, parseSymptoms } from '../shared/diagnosis.js';
+import { createCalm, createFingers, measure } from '../src/xr/fingers.js';
+import { handModel, handResult } from './hand-model.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failed = 0, passed = 0;
@@ -91,6 +93,27 @@ for (const [text, want] of cases) {
   const got = parseSymptoms(text).map(s => (s.present ? '+' : '-') + s.id);
   const ok = want.every(w => got.includes(w));
   check(`"${text}"`, ok, got.join(' '));
+}
+
+// ---------- 4. thumb and index finger ----------
+console.log('\n[4] Finger pinch in AR (made-up hands, no camera)');
+{
+  const W = 320, H = 180, focal = 230, rnd = makeRng(7), noise = () => (typeof rnd === 'function' ? rnd() : rnd.next());
+  /** Plays a list of gaps in metres (null: no hand), ten results a second; returns what happened when. */
+  const play = (gaps, hand = {}, cam = {}, F = createFingers()) => {
+    const log = []; let was = F.down; gaps.forEach((g, i) => { const t = i * 100; F.wait(t); F.see(t, g === null ? null : measure(handResult(handModel({ gap: g, ...hand }), { noise: 1, rnd: noise, ...cam }), W, H, focal)); if (F.down !== was) { log.push([F.down ? 'close' : F.lost ? 'lost' : 'open', i]); was = F.down; } }); return { log, F, text: log.map(l => l.join('@')).join(' ') || 'nothing' };
+  };
+  const open = Array(5).fill(0.07), shut = Array(12).fill(0.012), once = r => r.log.length === 2 && r.log[0][0] === 'close' && r.log[1][0] === 'open';
+  const m = measure(handResult(handModel({ gap: 0.05 }), { away: 0.4 }), W, H, focal); check('distance of the hand from its size', Math.abs(m.away - 0.4) < 0.03, `${m.away.toFixed(2)} m for 0.40 m`);
+  let r = play([...open, ...shut, ...open]); check('one pinch is seen as exactly one', once(r), r.text); check('it closes and opens within three results', once(r) && r.log[0][1] <= 7 && r.log[1][1] <= 19, r.text);
+  const worst = [[0.25, 0.8], [0.4, 1], [0.6, 1.15]].filter(([away, size]) => !once(play([...open.map(g => g * size), ...shut.map(g => g * size), ...open.map(g => g * size)], { size }, { away }))); check('the same for near and far, small and large hands', !worst.length, worst.join(' / '));
+  const turned = [-0.9, -0.5, 0.5, 0.9].filter(turn => !once(play([...open, ...shut, ...open], { turn }))); check('the same for a hand turned up to 50 degrees', !turned.length, turned.join(' / '));
+  r = play([...open, ...Array.from({ length: 40 }, (_, i) => 0.014 + 0.012 * (i % 2)), ...open]); check('trembling fingers do not let go', once(r), r.text);
+  r = play(Array(30).fill(0.02), { fist: true }); check('a fist is no pinch', !r.log.length, r.text); r = play(Array(20).fill(0.012)); check('a hand that comes into view closed takes nothing', !r.log.length, r.text);
+  r = play(Array(30).fill(0.045)); check('a relaxed hand is no pinch', !r.log.length, r.text);
+  r = play([...open, ...shut, null, null, ...shut]); check('two missed pictures do not let go', r.log.length === 1, r.text); r = play([...open, ...shut, ...Array(8).fill(null)]); check('a hand that leaves the picture is reported as lost', r.log.length === 2 && r.log[1][0] === 'lost', r.text);
+  const calm = createCalm(), still = []; for (let i = 0; i < 60; i++) still.push(calm.next(i * 80, [0.1 + (noise() - 0.5) * 0.02])[0]); const spread = Math.max(...still.slice(20)) - Math.min(...still.slice(20)); check('smoothing calms a resting hand', spread < 0.012, `${(spread * 1000).toFixed(1)} of 20 left`);
+  const quick = createCalm(); let v = 0; for (let i = 0; i < 12; i++) v = quick.next(i * 80, [Math.min(0.5, Math.max(0, i - 3) * 0.1)])[0]; check('smoothing keeps up with a quick hand', v > 0.45, `${v.toFixed(2)} of 0.50 after 0.3 s`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

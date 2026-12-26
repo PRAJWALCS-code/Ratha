@@ -127,7 +127,7 @@ export function lineChart(container, opts) {
 
   function onMove(e) {
     if (!geom || o.noHover) return;
-    const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+    const r = cv.getBoundingClientRect(), px = ((e.clientX - r.left) * geom.W) / r.width;   // also right when the page is drawn enlarged
     if (px < geom.ml || px > geom.W - geom.mr) { leave(); return; }
     hoverX = geom.x0 + ((px - geom.ml) / (geom.W - geom.ml - geom.mr)) * (geom.x1 - geom.x0);
     const xFmt = o.tipX || o.xFmt || (v => +v.toFixed(1)), yFmt = o.tipY || o.yFmt || (v => +v.toFixed(2));

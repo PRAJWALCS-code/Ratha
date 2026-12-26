@@ -4,6 +4,7 @@ import { state } from '../core/state.js';
 import { api } from '../core/net.js';
 import { go } from '../core/router.js';
 import { toast, modal } from '../core/ui.js';
+import { say, statusName } from '../core/phone.js';
 import { registerVoice, speak, dictate, voiceSupported } from '../core/voice.js';
 import { FLEET, FAULT_BY_ID, VEHICLE_TYPES, COMPONENT_BY_ID } from '../../shared/catalog.js';
 import { SYMPTOMS, TESTS, PRIORS, SYMPTOM_BY_ID, TEST_BY_ID } from '../../shared/knowledge.js';
@@ -20,8 +21,8 @@ export async function mount(page, { query }) {
   page.innerHTML = `
   <div class="dx">
     <div class="col" style="gap:16px">
-      <section class="plate"><div class="plate-h"><h3>${icon('truck', 'sm')}Vehicle & ML evidence</h3></div><div class="plate-b col">
-        <select class="input" data-veh><option value="">Walk-in complaint · no telemetry</option>${FLEET.map(v => `<option value="${v.id}">${v.name} · ${VEHICLE_TYPES[v.type].name}</option>`).join('')}</select>
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('truck', 'sm')}${say('Vehicle & ML evidence', 'Vehicle')}</h3></div><div class="plate-b col">
+        <select class="input" data-veh><option value="">${say('Walk-in complaint · no telemetry', 'No vehicle picked')}</option>${FLEET.map(v => `<option value="${v.id}">${v.name} · ${VEHICLE_TYPES[v.type].name}</option>`).join('')}</select>
         <div data-mlbox></div>
       </div></section>
       <section class="plate"><div class="plate-h"><h3>${icon('message-square-text', 'sm')}Operator complaint</h3><span class="fig">NLP → SYMPTOMS</span></div><div class="plate-b col">
@@ -32,9 +33,9 @@ export async function mount(page, { query }) {
       <section class="plate"><div class="plate-h"><h3>${icon('list-checks', 'sm')}Symptoms</h3><span class="fig">CLICK: YES → NO → UNKNOWN</span></div><div class="plate-b chips" data-chips></div></section>
     </div>
     <div class="col" style="gap:16px">
-      <section class="plate"><div class="plate-h"><h3>${icon('git-branch', 'sm')}Differential diagnosis</h3><span class="tools"><div class="seg" data-view><button data-v="fused" class="on">Fused</button><button data-v="kb">Knowledge</button><button data-v="ml">ML only</button></div></span></div>
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('git-branch', 'sm')}${say('Differential diagnosis', 'Likely faults')}</h3><span class="tools"><div class="seg" data-view><button data-v="fused" class="on">Fused</button><button data-v="kb">Knowledge</button><button data-v="ml">ML only</button></div></span></div>
         <div class="plate-b"><div data-post></div><div class="row" style="margin-top:12px;gap:18px" data-conf></div></div></section>
-      <section class="plate"><div class="plate-h"><h3>${icon('history', 'sm')}Reasoning trace</h3><span class="tools"><button class="btn sm ghost" data-reset>${icon('rotate-ccw', 'sm')}Reset</button></span></div><div class="plate-b trace" data-trace></div></section>
+      <section class="plate"><div class="plate-h"><h3>${icon('history', 'sm')}${say('Reasoning trace', 'How it got there')}</h3><span class="tools"><button class="btn sm ghost" data-reset>${icon('rotate-ccw', 'sm')}Reset</button></span></div><div class="plate-b trace" data-trace></div></section>
     </div>
     <div class="col" style="gap:16px">
       <section class="plate"><div class="plate-h"><h3>${icon('flask-conical', 'sm')}Next best test</h3><span class="tools"><div class="seg" data-sort><button data-s="efficiency" class="on">Bits / min</button><button data-s="information">Bits</button></div></span></div>
@@ -55,11 +56,11 @@ export async function mount(page, { query }) {
   }
   function renderML() {
     const box = $('[data-mlbox]', page);
-    if (!vdata) { box.innerHTML = `<p class="dim" style="margin:0;font-size:13px">Select a fleet vehicle to fuse its live classifier output as soft evidence.</p>`; return; }
+    if (!vdata) { box.innerHTML = `<p class="dim" style="margin:0;font-size:13px">${say('Select a fleet vehicle to fuse its live classifier output as soft evidence.', 'Pick a vehicle and its live sensor data counts as well.')}</p>`; return; }
     const a = vdata.assessment, top = DX_FAULTS.map(f => [f, a.probs[f]]).sort((p, q) => q[1] - p[1]).slice(0, 3);
-    box.innerHTML = `<div class="row"><span class="tag ${vdata.status.toLowerCase()}">${vdata.status}</span><span class="mono" style="font-size:12px">NOM ${(a.probs.NOM * 100).toFixed(0)}% · ${top.map(([f, p]) => `${f} ${(p * 100).toFixed(0)}%`).join(' · ')}</span></div>
-      <label class="row" style="gap:8px;font-size:13px;margin-top:8px"><input type="checkbox" data-mlon ${mlOn ? 'checked' : ''}> Fuse ML prediction</label>
-      <div class="slider-row" style="grid-template-columns:90px 1fr 40px;margin-top:4px"><span class="fig-cap">ML weight</span><input type="range" min="0" max="1.5" step="0.05" value="${mlWeight}" data-w><output class="mono">${mlWeight.toFixed(2)}</output></div>`;
+    box.innerHTML = `<div class="row"><span class="tag ${vdata.status.toLowerCase()}">${statusName(vdata.status)}</span><span style="font-size:12px">${say(`<span class="mono">NOM ${(a.probs.NOM * 100).toFixed(0)}% · ${top.map(([f, p]) => `${f} ${(p * 100).toFixed(0)}%`).join(' · ')}</span>`, a.top === 'NOM' ? 'The AI finds nothing wrong' : `AI: ${esc(FAULT_BY_ID[top[0][0]].name)} ${(top[0][1] * 100).toFixed(0)}%`)}</span></div>
+      <label class="row" style="gap:8px;font-size:13px;margin-top:8px"><input type="checkbox" data-mlon ${mlOn ? 'checked' : ''}> ${say('Fuse ML prediction', 'Count the AI prediction')}</label>
+      <div class="slider-row" style="grid-template-columns:90px 1fr 40px;margin-top:4px"><span class="fig-cap">${say('ML weight', 'Weight')}</span><input type="range" min="0" max="1.5" step="0.05" value="${mlWeight}" data-w><output class="mono">${mlWeight.toFixed(2)}</output></div>`;
     $('[data-mlon]', box).onchange = e => { mlOn = e.target.checked; applyML(); render(); };
     $('[data-w]', box).oninput = e => { mlWeight = +e.target.value; box.querySelector('output').textContent = mlWeight.toFixed(2); applyML(); render(); };
   }
@@ -87,7 +88,7 @@ export async function mount(page, { query }) {
   function renderQuestion() {
     const q = bestQ(), box = $('[data-q]', page);
     if (!q || q.gain < 0.02 || dx.confidence().top.p >= CONFIDENT) { box.innerHTML = `<span class="k">Guided interview</span><span class="q">${dx.confidence().top.p >= CONFIDENT ? 'Confident enough — confirm with the recommended test or proceed to repair.' : 'No further symptom questions would help. Run the next best test.'}</span>`; return; }
-    box.innerHTML = `<span class="k">Guided interview · ask the crew · ${q.gain.toFixed(2)} bits</span><span class="q">${icon(q.symptom.icon)} Is there: ${esc(q.symptom.label.toLowerCase())}?</span>
+    box.innerHTML = `<span class="k">${say(`Guided interview · ask the crew · ${q.gain.toFixed(2)} bits`, 'Ask the crew')}</span><span class="q">${icon(q.symptom.icon)} Is there: ${esc(q.symptom.label.toLowerCase())}?</span>
       <div class="row"><button class="btn sm accent" data-ans="1">${icon('check', 'sm')}Yes</button><button class="btn sm" style="--bg:transparent;--fg:#E6DEC6;border-color:rgba(230,222,198,.3)" data-ans="0">${icon('x', 'sm')}No</button><button class="btn sm" style="--bg:transparent;--fg:#A6A488;border-color:rgba(230,222,198,.15)" data-ans="skip">Skip</button></div>`;
     box.dataset.sym = q.symptom.id;
   }

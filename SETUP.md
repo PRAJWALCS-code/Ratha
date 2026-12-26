@@ -78,7 +78,7 @@ Other pages: drag to turn the view, mouse wheel to zoom, click a part to select 
 ## 4. Check that everything works
 
 ```powershell
-npm test               # JavaScript AI: 11 checks
+npm test               # JavaScript AI and finger pinch: 24 checks
 npm run backend:test   # C# AI and simulator against the JavaScript version: 8,377 values
 ```
 
@@ -86,15 +86,21 @@ npm run backend:test   # C# AI and simulator against the JavaScript version: 8,3
 
 The phone uses the web app over **https://\<laptop-ip\>:5443** (shown by the backend and on its status page). Accept the certificate warning once. WebXR needs Chrome and Google Play Services for AR.
 
-**VR headset for a phone** (Cardboard, VR Box, IRUSU): open `http://localhost:5173/vr` on the laptop, scan the code, press *Enter VR*, put the phone in. The remote's stick walks, its trigger uses what the dot is on, another button or looking down opens the menu. If the stick does nothing, switch the remote to its cursor mode (hold **@** and press **A**, **B**, **C** or **D** until a cursor shows), or hold the trigger to walk.
+**VR headset for a phone** (Cardboard, VR Box, IRUSU): open `http://localhost:5173/vr` on the laptop, scan the code, press *Enter VR*, put the phone in. The remote's stick walks, its trigger uses what the dot is on, another button or looking down opens the menu. The menu's pin fixes it in the room and its minus puts it away; hold the trigger on the line under it to move it and on its corner to resize it. If the stick does nothing, switch the remote to its cursor mode (hold **@** and press **A**, **B**, **C** or **D** until a cursor shows), or hold the trigger to walk.
 
-**AR in the same headset** (its front cover must come off): open `http://localhost:5173/ar`, scan the code, take the cover off, press *Enter AR*, allow the camera, put the phone in. Look at the floor until an orange ring shows and press the trigger: the vehicle stands in your room. Hold the trigger to move it. The phone needs an up-to-date Chrome and Google Play Services for AR.
+**AR in the same headset** (its front cover must come off): open `http://localhost:5173/ar`, scan the code, take the cover off, press *Enter AR*, allow the camera, put the phone in. Look at the floor until an orange ring shows and press the trigger: the vehicle stands in your room. Hold the trigger on it to move it; the two round handles on the floor turn and resize it. The phone needs an up-to-date Chrome and Google Play Services for AR.
+
+**With your fingers:** in AR, hold a hand 30 to 50 cm in front of the phone's camera. Thumb and index finger together on the vehicle take it, apart put it down; a short pinch presses buttons. The hand model (7.8 MB) is fetched by the first `start.bat`; if the file `public\models\hand_landmarker.task` is missing, the phone needs internet the first time. Details: [README](README.md#thumb-and-finger-instead-of-the-trigger-ar).
+
+**The laptop shows what the headset sees:** open `http://localhost:5173/#/live` on the laptop while the phone is in VR or AR.
 
 ## Common problems
 
 | Problem | Fix |
 |---|---|
 | `Port 5173 is already in use` | A backend is already running. Use it, or close the other window |
+| *Live view* says *No headset is on* | Enter VR or AR on the phone, not only open the page. In AR, *Menu > More > Live view* must be on |
+| AR does not react to the fingers | Hand 30 to 50 cm before the camera, good light; `public\models\hand_landmarker.task` on the laptop or internet on the phone the first time; *Menu > More > Finger pinch* on |
 | Unity app says *Waiting for backend* | Start the backend first, or pass `-server` with the right address |
 | Phone cannot connect | Same Wi-Fi as the laptop; allow `dotnet.exe` (or Node) through Windows Firewall on private networks |
 | The Unity editor closes right after starting, *No valid Unity Editor license found* | Open Unity Hub, sign in, and check that its *Licenses* page lists a *Personal* licence (*Add* gets a free one). Keep the Hub open while using the editor |

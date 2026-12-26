@@ -1,5 +1,6 @@
 // Toasts, modals, confirm.
 import { el, icon, esc } from './dom.js';
+import { isSmall } from './phone.js';
 
 let toastRoot;
 const LVL_ICON = { info: 'info', caution: 'triangle-alert', warning: 'octagon-alert', critical: 'siren', signal: 'radio', ok: 'circle-check' };
@@ -14,7 +15,7 @@ export function toast({ title, body = '', level = 'info', timeout = 6000, action
   t.querySelector('[data-x]').onclick = close;
   if (action) t.querySelector('[data-act]').onclick = () => { action.run(); close(); };
   toastRoot.appendChild(t);
-  while (toastRoot.children.length > 5) toastRoot.firstElementChild.remove();
+  const all = [...toastRoot.children]; (isSmall() ? all.filter(x => x !== t && !x.classList.contains('signal')) : all.slice(0, -5)).forEach(x => x.remove());   // on a phone one at a time, but what an instructor sent stays
   if (timeout) setTimeout(close, timeout);
   return close;
 }
@@ -25,9 +26,9 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     <div class="modal-b"></div>${actions.length ? '<div class="modal-f"></div>' : ''}</div></div>`);
   const b = s.querySelector('.modal-b');
   if (typeof body === 'string') b.innerHTML = body; else if (body) b.appendChild(body);
-  const close = v => { s.remove(); document.removeEventListener('keydown', key); onClose && onClose(v); };
+  const close = v => { s.remove(); document.removeEventListener('keydown', key); removeEventListener('hashchange', away); onClose && onClose(v); }, away = () => close();
   const key = e => { if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', key);
+  document.addEventListener('keydown', key); addEventListener('hashchange', away);   // the phone's Back button also leaves the box behind
   s.addEventListener('mousedown', e => { if (e.target === s) close(); });
   s.querySelector('[data-x]').onclick = () => close();
   const f = s.querySelector('.modal-f');

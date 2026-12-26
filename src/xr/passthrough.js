@@ -111,6 +111,14 @@ function shell() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 
+// The camera sees no depth, so the vehicle would always be painted over the wearer's hand. Where the hand is, the live picture is therefore
+// drawn once more on top: a tube round every finger bone, a broad one over the palm and one down the wrist.
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20]], PALM = [[0, 5], [0, 9], [0, 13], [0, 17]];
+const CRISP = `vec3 crisp(vec2 t, vec2 d){
+        vec3 c = texture2D(uCam, t).rgb, a = texture2D(uCam, t + vec2(d.x, 0.0)).rgb, b = texture2D(uCam, t - vec2(d.x, 0.0)).rgb, e = texture2D(uCam, t + vec2(0.0, d.y)).rgb, f = texture2D(uCam, t - vec2(0.0, d.y)).rgb;
+        return clamp(c + uCrisp * (4.0 * c - a - b - e - f), min(c, min(min(a, b), min(e, f))) - 0.03, max(c, max(max(a, b), max(e, f))) + 0.03);
+      }`;
+
 export function createRoom(renderer, { size = 2048 } = {}) {
   const memory = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: false }), geo = shell();
   const u = { uCam: { value: null }, uMem: { value: memory.texture }, uCamVP: { value: new THREE.Matrix4() }, uAt: { value: new THREE.Vector3() }, uLive: { value: 0 }, uPast: { value: 0.55 }, uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uCrisp: { value: 0.4 } };
@@ -119,20 +127,30 @@ export function createRoom(renderer, { size = 2048 } = {}) {
     vertexShader: 'uniform vec3 uAt; varying vec3 vP; varying vec2 vU; void main(){ vP = position + uAt; vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D uCam, uMem; uniform mat4 uCamVP; uniform vec3 uAt; uniform float uLive, uPast, uCrisp; uniform vec2 uTexel; varying vec3 vP; varying vec2 vU;
       // a phone camera is soft and the lens enlarges it: lift the edges, but never beyond what lies next to them, so no halos appear
-      vec3 crisp(vec2 t){
-        vec2 d = max(uTexel, 0.75 * fwidth(t)); vec3 c = texture2D(uCam, t).rgb, a = texture2D(uCam, t + vec2(d.x, 0.0)).rgb, b = texture2D(uCam, t - vec2(d.x, 0.0)).rgb, e = texture2D(uCam, t + vec2(0.0, d.y)).rgb, f = texture2D(uCam, t - vec2(0.0, d.y)).rgb;
-        return clamp(c + uCrisp * (4.0 * c - a - b - e - f), min(c, min(min(a, b), min(e, f))) - 0.03, max(c, max(max(a, b), max(e, f))) + 0.03);
-      }
+      ${CRISP}
       void main(){
         vec4 c = uCamVP * vec4(vP, 1.0); vec2 n = c.xy / max(c.w, 0.0001);
         float live = uLive * step(0.01, c.w) * (1.0 - smoothstep(0.955, 0.995, max(abs(n.x), abs(n.y))));
-        vec4 m = texture2D(uMem, vU); vec3 past = m.rgb / max(m.a, 0.004); past = mix(vec3(dot(past, vec3(0.3, 0.59, 0.11))), past, 0.7) * uPast;
+        vec2 t = clamp(n * 0.5 + 0.5, 0.0, 1.0); vec4 m = texture2D(uMem, vU); vec3 past = m.rgb / max(m.a, 0.004); past = mix(vec3(dot(past, vec3(0.3, 0.59, 0.11))), past, 0.7) * uPast;
         vec2 g = abs(fract(vP.xz * 2.0) - 0.5); float line = (1.0 - smoothstep(0.0, 0.03, 0.5 - max(g.x, g.y))) * step(vP.y, uAt.y + 0.001);
         vec3 col = mix(vec3(0.075, 0.082, 0.055) + 0.05 * line, past, m.a);         // never seen yet: plain olive, with lines on the floor every half metre
-        gl_FragColor = vec4(mix(col, crisp(clamp(n * 0.5 + 0.5, 0.0, 1.0)), live), 1.0);
+        gl_FragColor = vec4(mix(col, crisp(t, max(uTexel, 0.75 * fwidth(t))), live), 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(geo, look); mesh.frustumCulled = false; mesh.renderOrder = -1000;
+  const h = { uJ: { value: Array.from({ length: 22 }, () => new THREE.Vector2()) }, uBox: { value: new THREE.Vector4() }, uWide: { value: 1 }, uUnit: { value: 1 } }, near = (list, r) => list.map(([a, b]) => `d = min(d, tube(p, uJ[${a}], uJ[${b}]) - ${r} * uUnit);`).join(' ');
+  const hand = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    uniforms: { ...u, ...h }, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, toneMapped: false, fog: false, vertexShader: look.vertexShader,
+    fragmentShader: `uniform sampler2D uCam; uniform mat4 uCamVP; uniform float uCrisp, uWide, uUnit; uniform vec2 uTexel, uJ[22]; uniform vec4 uBox; varying vec3 vP; varying vec2 vU;
+      ${CRISP}
+      float tube(vec2 p, vec2 a, vec2 b){ vec2 l = b - a, q = p - a; return length(q - l * clamp(dot(q, l) / max(dot(l, l), 1e-6), 0.0, 1.0)); }
+      void main(){
+        vec4 c = uCamVP * vec4(vP, 1.0); vec2 n = c.xy / max(c.w, 0.0001), p = vec2(n.x * uWide, n.y), t = n * 0.5 + 0.5, e = max(uTexel, 0.75 * fwidth(t));
+        if (c.w < 0.01 || max(abs(n.x), abs(n.y)) > 0.99 || p.x < uBox.x || p.y < uBox.y || p.x > uBox.z || p.y > uBox.w) discard;
+        float d = 1e3; ${near(BONES, '0.0115')} ${near(PALM, '0.024')} ${near([[0, 21]], '0.034')}
+        float k = 1.0 - smoothstep(0.0, 0.006 * uUnit, d); if (k < 0.02) discard; gl_FragColor = vec4(crisp(t, e), k);
+      }`,
+  })); hand.frustumCulled = false; hand.renderOrder = 50; hand.visible = false; const v = new THREE.Vector3();
   // the same shell laid flat: puts the live picture into the memory
   const paint = new THREE.Mesh(geo, new THREE.ShaderMaterial({
     uniforms: u, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, toneMapped: false, fog: false,
@@ -143,7 +161,14 @@ export function createRoom(renderer, { size = 2048 } = {}) {
   const flat = new THREE.Scene(), cam = new THREE.Camera(), clear = new THREE.Color(); flat.add(paint); let every = 3, n = 0, set = false;
   function wipe() { const a = renderer.getClearAlpha(); renderer.getClearColor(clear); renderer.setRenderTarget(memory); renderer.setClearColor(0, 0); renderer.clear(true, false, false); renderer.setRenderTarget(null); renderer.setClearColor(clear, a); }
   return {
-    mesh, uniforms: u, set paintEvery(v) { every = v; },
+    mesh, uniforms: u, hand,
+    /** Shows the hand in front of the vehicle. points: its 21 joints in the room; unit: how long a metre is there in the camera picture, whose height counts as 2. */
+    cover(f, points, unit) {
+      hand.visible = !!points && !!f.texture; if (!hand.visible) return; const wide = (h.uWide.value = f.size.x / f.size.y), j = h.uJ.value, b = h.uBox.value.set(9, 9, -9, -9), m = 0.045 * unit; h.uUnit.value = unit; hand.position.copy(mesh.position);
+      points.forEach((q, i) => { v.copy(q).applyMatrix4(f.camVP); j[i].set(v.x * wide, v.y); }); j[21].copy(j[0]).addScaledVector(j[9], -1).multiplyScalar(0.9).add(j[0]);
+      j.forEach(q => { b.x = Math.min(b.x, q.x - m); b.y = Math.min(b.y, q.y - m); b.z = Math.max(b.z, q.x + m); b.w = Math.max(b.w, q.y + m); });
+    },
+    set paintEvery(v) { every = v; },
     /** Keeps the shell round the wearer with its floor at the height of the real one. */
     settle(eye, floorY) {
       const at = u.uAt.value; if (set && Math.hypot(eye.x - at.x, eye.z - at.z) < FLOOR_R - 0.5 && Math.abs(floorY - at.y) < 0.02) return;
@@ -155,7 +180,7 @@ export function createRoom(renderer, { size = 2048 } = {}) {
       if (!f.texture || !f.tracked || n++ % every) return; const auto = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(memory); renderer.render(flat, cam); renderer.setRenderTarget(null); renderer.autoClear = auto;
     },
     forget() { set = false; },
-    dispose() { memory.dispose(); geo.dispose(); look.dispose(); paint.material.dispose(); },
+    dispose() { memory.dispose(); geo.dispose(); hand.material.dispose(); look.dispose(); paint.material.dispose(); },
   };
 }
 
@@ -194,5 +219,13 @@ export function createEyes(renderer, cfg) {
     if (!cfg.mono) { const t = k * 2, c2 = Math.abs(c), s2 = Math.abs(s); port(W / 2 - (t * c2 + W * s2) / 2, H / 2 - (H * c2 + t * s2) / 2, t * c2 + W * s2, H * c2 + t * s2); renderer.setClearColor(0x000000, 1); renderer.clear(); }   // a thin black line between the two
     renderer.autoClear = auto; renderer.setClearColor(clear, alpha); if (!rt) renderer.setScissorTest(false);
   }
-  return { cfg, layout, head, render, eyes, get angle() { return angle; } };
+  /** The same view once more, for the live picture on the laptop: from between the eyes, upright, into a target of its own. */
+  const mid = new THREE.PerspectiveCamera(); mid.matrixAutoUpdate = mid.matrixWorldAutoUpdate = false;
+  function spy(scene, headPose, to, target) {
+    mid.near = 0.05; mid.far = 60; mid.fov = (2 * Math.atan(Math.tan(rad(cfg.fov / 2)) / cfg.zoom) * 180) / Math.PI; mid.aspect = target.width / target.height; mid.updateProjectionMatrix(); mid.matrixWorld.multiplyMatrices(to, headPose); mid.matrixWorldInverse.copy(mid.matrixWorld).invert();
+    const auto = renderer.autoClear, alpha = renderer.getClearAlpha(); renderer.getClearColor(clear); renderer.setRenderTarget(target); renderer.setClearColor(0x14170f, 1); renderer.autoClear = true; renderer.render(scene, mid); renderer.setRenderTarget(null); renderer.autoClear = auto; renderer.setClearColor(clear, alpha);
+  }
+  /** Width / height of what one eye sees. */
+  const aspect = src => { if (cfg.mono) return src.W / src.H; const { k, vw } = layout(src); return (vw * k) / Math.min(src.W, src.H); };
+  return { cfg, layout, head, render, spy, aspect, eyes, get angle() { return angle; } };
 }

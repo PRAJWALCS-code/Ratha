@@ -1,12 +1,15 @@
 // RATHA — application shell.
 import './styles/app.css';
 import './styles/pages.css';
+import { isSmall, say } from './core/phone.js';   // first: it sets the page to the size of the phone
 import QRCode from 'qrcode';
 import { el, icon, esc, $, $$, fmt, isPhone } from './core/dom.js';
 import { state, on, saveMe, prefs } from './core/state.js';
-import { api, connect, hello } from './core/net.js';
+import { api, connect, hello, subscribe } from './core/net.js';
 import { ROUTES, startRouter, go, currentRoute } from './core/router.js';
 import { toast, modal } from './core/ui.js';
+import { startFolding } from './core/fold.js';
+import { openMore } from './core/more.js';
 import { registerVoice, toggleVoice, voiceSupported, speak, voiceCommands, setTTS, ttsEnabled } from './core/voice.js';
 
 // ---------- theme ----------
@@ -20,13 +23,13 @@ const quickVR = /^\/(vr|ar)\/?$/.exec(location.pathname)?.[1] || '';
 if (quickVR) { const q = new URLSearchParams(location.search), more = ['vehicle', 'debug'].filter(k => q.get(k)).map(k => `&${k}=${encodeURIComponent(q.get(k))}`).join(''); document.documentElement.classList.add('quick-vr'); history.replaceState(null, '', `/${quickVR}#/${quickVR === 'ar' ? 'arvr' : 'vr'}?quick=1${more}`); }
 
 // ---------- shell ----------
-const groups = [...new Set(ROUTES.filter(r => !r.hidden).map(r => r.group))];
+const navLink = r => `<a href="#/${r.path}" data-path="${r.path}" title="${r.title}">${icon(r.icon)}<span class="lbl">${r.rail || r.title}</span></a>`, listed = ROUTES.filter(r => r.rail), rest = ROUTES.filter(r => !r.rail && !r.hidden);
 const app = $('#app');
 app.innerHTML = `
 <div class="shell">
   <aside class="rail">
     <a class="brand" href="#/"><div class="brand-mark">RATH<b>A</b></div><div class="brand-sub">AI-Assisted AR Framework<br>Predictive Maintenance · Fault Dx</div></a>
-    <nav class="nav">${groups.map(g => `<div class="nav-group">${g}</div>` + ROUTES.filter(r => !r.hidden && r.group === g).map(r => `<a href="#/${r.path}" data-path="${r.path}"><span class="num">${r.num}</span>${icon(r.icon)}<span class="lbl">${r.title}</span></a>`).join('')).join('')}</nav>
+    <nav class="nav">${listed.map(navLink).join('')}<button data-cmd="rail" title="More tools">${icon('ellipsis')}<span class="lbl">More tools</span><span class="chev">${icon('chevron-down', 'sm')}</span></button><div class="nav-rest">${rest.map(navLink).join('')}</div></nav>
     <div class="rail-foot">
       <div class="row"><span class="led" data-led></span><span class="txt" data-conn>Connecting…</span></div>
       <div class="row"><span class="led" data-ai></span><span class="txt" data-aitxt>AI models…</span></div>
@@ -34,35 +37,41 @@ app.innerHTML = `
     </div>
   </aside>
   <header class="topbar">
+    <div class="top-brand">RATH<b>A</b></div>
     <div class="crumb"><span class="sec" data-sec>§01</span><h1 data-title>Command</h1><span class="tm" data-tm></span></div>
     <div class="top-right">
-      <div class="clock hide-m"><b data-clock>--:--:--Z</b><br><span data-sim>SIM —</span></div>
-      <button class="btn icon ghost hide-m" data-cmd="palette" title="Command palette (Ctrl+K)">${icon('search')}</button>
+      <div class="clock"><b data-clock>--:--:--Z</b><br><span data-sim>SIM —</span></div>
+      <button class="btn icon ghost" data-cmd="palette" title="Command palette (Ctrl+K)">${icon('search')}</button>
       <button class="btn icon ghost" data-cmd="voice" title="Voice commands (V)">${icon('mic')}</button>
-      <button class="btn icon ghost hide-m" data-cmd="tts" title="Narration on/off">${icon('volume-2')}</button>
+      <button class="btn icon ghost" data-cmd="tts" title="Narration on/off">${icon('volume-2')}</button>
       <button class="btn icon ghost" data-cmd="copilot" title="Maintenance Copilot (/)">${icon('bot')}</button>
-      <button class="btn icon ghost hide-m" data-cmd="phone" title="Open on phone">${icon('qr-code')}</button>
+      <button class="btn icon ghost" data-cmd="phone" title="Open on phone">${icon('qr-code')}</button>
       <button class="btn icon ghost" data-cmd="theme" title="Field / Night-Ops theme">${icon('moon')}</button>
-      <button class="btn sm ghost hide-m" data-cmd="me" title="Operator">${icon('user-round', 'sm')}<span data-me>—</span></button>
+      <button class="btn sm ghost" data-cmd="me" title="Operator">${icon('user-round', 'sm')}<span data-me>—</span></button>
     </div>
   </header>
   <main class="main" id="main"></main>
   <nav class="mnav">
-    <a href="#/" data-path="">${icon('layout-dashboard')}Home</a>
-    <a href="#/fleet" data-path="fleet">${icon('truck')}Fleet</a>
-    <a href="#/ar" data-path="ar">${icon('scan-line')}AR</a>
-    <a href="#/diagnose" data-path="diagnose">${icon('stethoscope')}Diagnose</a>
-    <a href="#/academy" data-path="academy">${icon('graduation-cap')}Train</a>
+    ${['', 'fleet', 'ar', 'vr'].map(p => ROUTES.find(r => r.path === p)).map(r => `<a href="#/${r.path}" data-path="${r.path}">${icon(r.path ? r.icon : 'house')}${r.short}</a>`).join('')}
+    <button data-cmd="more">${icon('ellipsis')}More</button>
   </nav>
 </div>`;
 
-const openRouter = () => startRouter($('#main'), r => {
+const UNDER = { procedure: 'academy', sensor: 'vibration', arvr: 'ar' };   // pages without a button of their own -> the one that lights up
+function setRail(open = prefs.get('rail', false) || rest.some(r => r.path === (UNDER[currentRoute()?.path] || currentRoute()?.path))) { $('.nav').classList.toggle('open', open); }
+function showRoute(r) {
+  const at = UNDER[r.path] || r.path;
+  $('.topbar').classList.toggle('home', !r.path);
   $('[data-sec]').textContent = '§' + r.num;
-  $('[data-title]').textContent = r.title;
+  $('[data-title]').textContent = isSmall() ? r.short : r.title;
   $('[data-tm]').textContent = r.tm || '';
   document.title = `${r.title} · RATHA`;
-  $$('[data-path]').forEach(a => a.classList.toggle('on', a.dataset.path === r.path || (r.path === 'procedure' && a.dataset.path === 'academy') || (r.path === 'sensor' && a.dataset.path === 'vibration')));
-});
+  $$('[data-path]').forEach(a => a.classList.toggle('on', a.dataset.path === at));
+  $('[data-cmd=more]').classList.toggle('on', !$('.mnav a.on'));
+  setRail();
+}
+const openRouter = () => { startFolding($('#main')); startRouter($('#main'), showRoute); };
+addEventListener('layoutchange', () => { if (currentRoute()) showRoute(currentRoute()); });
 if (quickVR && !isPhone()) vrPoster(); else openRouter();
 
 /** The laptop side of /vr and /ar: a full-page code to scan. */
@@ -92,8 +101,9 @@ api.get('/api/info').then(info => {
 // ---------- alerts → toasts ----------
 on('alert', a => {
   if (quickVR) return;   // nothing over the picture, no voice in the ear
+  if (isSmall() && (a.level === 'info' || a.level === 'caution')) return;   // on a phone these wait in the alert list
   if (a.level === 'info') return toast({ title: `${a.name}`, body: esc(a.text), level: 'info', timeout: 4500 });
-  toast({ title: `${a.level === 'critical' ? 'CRITICAL' : a.level === 'warning' ? 'WARNING' : 'CAUTION'} · ${a.name}`, body: esc(a.text), level: a.level, timeout: 8000, action: { label: 'Open twin', run: () => go('twin/' + a.vehicle) } });
+  toast({ title: `${a.level === 'critical' ? 'CRITICAL' : a.level === 'warning' ? 'WARNING' : 'CAUTION'} · ${a.name}`, body: esc(a.text), level: a.level, timeout: 8000, action: { label: say('Open twin', 'Open vehicle'), run: () => go('twin/' + a.vehicle) } });
   if (a.level !== 'caution') speak(`${a.level}. ${a.name}. ${a.text}`);
 });
 on('message', m => { toast({ title: `Instructor · ${m.from}`, body: esc(m.text), level: 'signal', timeout: 12000 }); speak(`Message from instructor. ${m.text}`); });
@@ -105,11 +115,21 @@ on('cast', m => {
   toast({ title: `Cast from ${m.fromName}`, body: esc(p.label || 'Content shared to this device'), level: 'signal', timeout: 15000, action: { label, run: () => go(target) } });
 });
 
+// ---------- a headset is on: the laptop says so ----------
+if (!isPhone()) {
+  subscribe('views'); let known = new Set(), note = null; addEventListener('hashchange', () => { if (currentRoute()?.path === 'live' || location.hash.startsWith('#/live')) { note?.(); note = null; } });
+  on('views', list => {
+    const mine = list.filter(v => v.id !== state.myId), fresh = mine.find(v => !known.has(v.id)); known = new Set(mine.map(v => v.id)); $('.nav [data-path=live]').classList.toggle('now', !!mine.length);
+    if (fresh && !quickVR && currentRoute()?.path !== 'live') note = toast({ title: 'A headset is on', body: `${esc(fresh.name)} is ${fresh.kind === 'ar' ? 'in AR' : 'in the VR base'}.`, level: 'signal', timeout: 12000, action: { label: 'Watch live', run: () => go('live') } });
+  });
+}
+
 // ---------- identity ----------
 function identify(force = false) {
   if (state.me && !force) { $('[data-me]').textContent = state.me.name; return; }
+  if (!force && isSmall()) { saveMe({ name: 'Trainee-' + Math.floor(10 + Math.random() * 89), role: 'trainee' }); return identify(); }   // no question at the door of a phone: "Your name" under More changes it
   const m = modal({
-    title: 'Identify operator',
+    title: isSmall() ? 'Your name' : 'Identify operator',
     body: `<p class="muted" style="margin-top:0">Your name tags training records, defect reports and device presence on the instructor console.</p>
       <div class="grid g2"><label class="field"><span>Name / callsign</span><input class="input" data-n value="${esc(state.me?.name || 'Trainee-' + Math.floor(10 + Math.random() * 89))}"></label>
       <label class="field"><span>Role</span><select class="input" data-r><option value="trainee">Trainee</option><option value="technician">Technician</option><option value="instructor">Instructor</option><option value="commander">Fleet commander</option></select></label></div>`,
@@ -138,7 +158,7 @@ async function phoneModal() {
 // ---------- command palette ----------
 function palette() {
   const items = [
-    ...ROUTES.filter(r => !r.hidden).map(r => ({ label: r.title, hint: '§' + r.num, icon: r.icon, run: () => go(r.path) })),
+    ...ROUTES.filter(r => !r.hidden).map(r => ({ label: say(r.title, r.short), hint: say('§' + r.num, ''), icon: r.icon, run: () => go(r.path) })),
     ...(state.fleet?.vehicles || []).map(v => ({ label: `Twin · ${v.name}`, hint: v.status, icon: 'box', run: () => go('twin/' + v.id) })),
     { label: 'Phone sensor node', hint: 'xr', icon: 'smartphone', run: () => go('sensor') },
     { label: 'Printable AR markers', hint: 'xr', icon: 'qr-code', run: () => go('markers') },
@@ -147,8 +167,8 @@ function palette() {
     { label: 'Open on phone (QR)', hint: 'xr', icon: 'qr-code', run: phoneModal },
     { label: 'Change operator', hint: 'me', icon: 'user-round', run: () => identify(true) },
   ];
-  const body = el(`<div><input placeholder="Jump to module, vehicle or action…" data-q><ul data-l></ul></div>`);
-  const m = modal({ title: 'Command palette', body });
+  const body = el(`<div><input placeholder="${say('Jump to module, vehicle or action…', 'Page, vehicle or action')}" data-q><ul data-l></ul></div>`);
+  const m = modal({ title: say('Command palette', 'Search'), body });
   m.root.querySelector('.modal').classList.add('palette');
   const q = body.querySelector('[data-q]'), l = body.querySelector('[data-l]');
   let sel = 0, shown = [];
@@ -182,6 +202,8 @@ document.addEventListener('click', e => {
   const c = b.dataset.cmd;
   if (c === 'theme') setTheme(document.documentElement.dataset.theme === 'night' ? 'field' : 'night');
   if (c === 'phone') phoneModal();
+  if (c === 'more') openMore();
+  if (c === 'rail') { const open = !$('.nav').classList.contains('open'); prefs.set('rail', open); setRail(open); }
   if (c === 'palette') palette();
   if (c === 'copilot') openCopilot();
   if (c === 'me') identify(true);
@@ -201,7 +223,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- global voice commands ----------
-const NAV = { command: '', home: '', fleet: 'fleet', readiness: 'fleet', twin: 'twin', 'digital twin': 'twin', diagnos: 'diagnose', troubleshoot: 'diagnose', academy: 'academy', training: 'academy', challenge: 'challenge', drill: 'challenge', 'augmented': 'ar', ' ar': 'ar', 'a r': 'ar', 'virtual': 'vr', ' vr': 'vr', 'v r': 'vr', vibration: 'vibration', sensor: 'sensor', instructor: 'instructor', 'model lab': 'lab', models: 'lab', lab: 'lab' };
+const NAV = { command: '', home: '', fleet: 'fleet', readiness: 'fleet', twin: 'twin', 'digital twin': 'twin', diagnos: 'diagnose', troubleshoot: 'diagnose', academy: 'academy', training: 'academy', challenge: 'challenge', drill: 'challenge', 'augmented': 'ar', ' ar': 'ar', 'a r': 'ar', 'virtual': 'vr', ' vr': 'vr', 'v r': 'vr', vibration: 'vibration', sensor: 'sensor', instructor: 'instructor', 'model lab': 'lab', models: 'lab', lab: 'lab', live: 'live', '3d': 'twin', vehicles: 'fleet', fault: 'diagnose', marker: 'markers' };
 registerVoice([
   { re: /^(?:go to|open|show|navigate to)\s+(.+)$/, label: 'navigate', run: m => {
     const t = ' ' + m[1];
@@ -218,8 +240,8 @@ registerVoice([
 ]);
 
 // ---------- boot ----------
-connect();
 if (!quickVR) identify();
+connect();
 if (isPhone() && !location.hash) go('');
 setTimeout(() => $('#boot').classList.add('out'), 350);
 setTimeout(() => $('#boot')?.remove(), 1000);

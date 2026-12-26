@@ -1,5 +1,7 @@
 // §11 ML Lab — model cards, held-out evaluation, live what-if inference and in-browser retraining.
 import { icon, esc, $, $$, fmt, debounce, healthColor } from '../core/dom.js';
+import { isSmall } from '../core/phone.js';
+import { more, unfold } from '../core/fold.js';
 import { state } from '../core/state.js';
 import { lineChart, heatmapHTML, histHTML, gaugeSVG } from '../ui/charts.js';
 import { loadEngine } from '../../shared/pdm.js';
@@ -36,14 +38,14 @@ export async function mount(page) {
   </div>
   <div class="callout note" style="margin-bottom:16px"><div class="ct">${icon('database', 'sm')}Data</div><p>All models are trained on a physics-based run-to-failure simulator (${M.data.units} units, ${fmt.n ? fmt.n(M.data.trainWindows) : M.data.trainWindows} training windows, ${M.data.sensors} sensors, ${M.data.windowHours} h windows) and evaluated on <b>units never seen in training</b>. Trained ${new Date(M.trainedAt).toLocaleString()} in ${Math.round(M.seconds)} s.</p></div>
 
-  <div class="shead"><span class="n">§11.1</span><h2>Model cards</h2><span class="rule"></span></div>
-  <div class="grid g3" style="gap:12px">${CARDS.map(([id, name, desc, kind, ic]) => `<div class="plate mcard"><div class="plate-b"><div class="row" style="justify-content:space-between"><span class="mono" style="color:var(--signal-ink)">${id}</span><span class="tag ${TAG[kind]}">${kind}</span></div><h4 class="row" style="gap:8px;margin:6px 0">${icon(ic, 'sm')}${esc(name)}</h4><p style="margin:0;font-size:13.5px;color:var(--ink-2)">${esc(desc)}</p></div></div>`).join('')}</div>
+  ${isSmall() ? '' : `<div class="shead"><span class="n">§11.1</span><h2>Model cards</h2><span class="rule"></span></div>`}
+  ${more('The models', `<div class="grid g3" style="gap:12px">${CARDS.map(([id, name, desc, kind, ic]) => `<div class="plate mcard"><div class="plate-b"><div class="row" style="justify-content:space-between"><span class="mono" style="color:var(--signal-ink)">${id}</span><span class="tag ${TAG[kind]}">${kind}</span></div><h4 class="row" style="gap:8px;margin:6px 0">${icon(ic, 'sm')}${esc(name)}</h4><p style="margin:0;font-size:13.5px;color:var(--ink-2)">${esc(desc)}</p></div></div>`).join('')}</div>`)}
 
   <div class="shead" style="margin-top:24px"><span class="n">§11.2</span><h2>Fault classifier · A3</h2><span class="rule"></span></div>
-  <div class="grid" style="grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px" data-g>
+  <div class="grid one" style="grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px">
     <section class="plate"><div class="plate-h"><h3>${icon('grid-3x3', 'sm')}Confusion matrix</h3><span class="fig">ROW-NORMALISED · TRUE ↓ PRED →</span></div><div class="plate-b" style="overflow:auto">${heatmapHTML(C.confusion, FAULT_IDS, FAULT_IDS, { title: 'true \\ pred' })}</div></section>
     <div class="col" style="gap:16px">
-      <section class="plate"><div class="plate-h"><h3>${icon('bar-chart-3', 'sm')}Per-class F1</h3></div><div class="plate-b">${C.perClass.map(c => `<div class="band-row" style="grid-template-columns:150px 1fr 56px"><span>${esc(FAULT_BY_ID[c.id].name)}</span><div class="b"><i style="width:${c.f1 * 100}%;background:var(--s1)"></i></div><span class="mono" style="text-align:right">${(c.f1 * 100).toFixed(1)}%</span></div>`).join('')}</div></section>
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('bar-chart-3', 'sm')}Per-class F1</h3></div><div class="plate-b">${C.perClass.map(c => `<div class="band-row" style="grid-template-columns:150px 1fr 56px"><span>${esc(FAULT_BY_ID[c.id].name)}</span><div class="b"><i style="width:${c.f1 * 100}%;background:var(--s1)"></i></div><span class="mono" style="text-align:right">${(c.f1 * 100).toFixed(1)}%</span></div>`).join('')}</div></section>
       <section class="plate"><div class="plate-h"><h3>${icon('trending-down', 'sm')}Training curves</h3></div><div class="plate-b" data-c1></div></section>
     </div>
   </div>
@@ -61,7 +63,7 @@ export async function mount(page) {
   </div>
 
   <div class="shead" style="margin-top:24px"><span class="n">§11.4</span><h2>What-if simulator</h2><span class="rule"></span><span class="mono dim" style="font-size:12px">live inference with the shipped model, in your browser</span></div>
-  <div class="grid" style="grid-template-columns:340px minmax(0,1fr);gap:16px" data-g2>
+  <div class="grid one" style="grid-template-columns:340px minmax(0,1fr);gap:16px">
     <section class="plate"><div class="plate-b col" style="gap:8px">
       <label class="fig-cap">Injected fault</label><select class="input" data-wf>${FAULTS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select>
       <div class="slider-row"><span>Damage d</span><input type="range" min="0" max="1.1" step="0.02" value="0.45" data-wd><output class="mono">0.45</output></div>
@@ -88,7 +90,6 @@ export async function mount(page) {
     <div class="meter ticks" style="margin:12px 0"><i data-rbar style="width:0%"></i></div>
     <div class="grid g2" style="gap:16px"><div data-c4></div><div data-rres></div></div>
   </div></section>`;
-  if (innerWidth < 1100) { $('[data-g]', page).style.gridTemplateColumns = 'minmax(0,1fr)'; $('[data-g2]', page).style.gridTemplateColumns = 'minmax(0,1fr)'; }
 
   // ---------- charts ----------
   charts.push(lineChart($('[data-c1]', page), { height: 200, series: [{ name: 'Training loss', color: '--s1', data: C.history.map(h => [h.e, h.loss]) }, { name: 'Validation loss', color: '--s3', dash: true, data: C.history.map(h => [h.e, h.val]) }], xName: 'epoch', xFmt: v => `${Math.round(v)}`, yFmt: v => v.toFixed(2), tipX: v => `epoch ${Math.round(v)}`, tipY: v => v.toFixed(4), xLabel: 'Epoch' }));
@@ -96,7 +97,7 @@ export async function mount(page) {
   charts.push(traceChart);
   const drawTrace = i => { const t = R.traces[i]; traceChart.update({ series: [{ name: 'True RUL', color: '--s3', dash: true, data: t.points.map((p, k) => [k, p.y]) }, { name: 'Predicted (90% band)', color: '--s1', data: t.points.map((p, k) => [k, p.p]), band: t.points.map((p, k) => [k, p.lo, p.hi]) }], tipX: k => `t ${Math.round(k)} · true ${Math.round(t.points[Math.round(k)]?.y ?? 0)} h` }); };
   drawTrace(0);
-  $('[data-trace]', page).onchange = e => drawTrace(+e.target.value);
+  $('[data-trace]', page).onchange = e => { drawTrace(+e.target.value); unfold($('[data-c2]', page)); };
   charts.push(lineChart($('[data-c3]', page), { height: 240, diag: true, xMin: 0, yMin: 0, xMax: SIM.RUL_CAP, yMax: SIM.RUL_CAP * 1.1, series: [{ name: 'Test windows', color: '--s1', points: true, data: R.scatter.slice(0, 900) }], xFmt: v => `${Math.round(v)}`, yFmt: v => `${Math.round(v)}`, tipX: v => `true ${Math.round(v)} h`, tipY: v => `predicted ${Math.round(v)} h`, xLabel: 'True RUL (h)', legend: false }));
 
   // ---------- what-if ----------

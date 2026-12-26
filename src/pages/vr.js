@@ -20,13 +20,15 @@ import { FLEET, VEHICLE_TYPES, COMPONENTS, COMPONENT_BY_ID, FAULTS, FAULT_BY_ID 
 import { SYMPTOMS, PRIORS } from '../../shared/knowledge.js';
 import { DX_FAULTS, oracle } from '../../shared/diagnosis.js';
 import { recordAttempt } from '../features/training.js';
-import { createHeadsetRenderer, defaultSep, headQuaternion, sharpRatio } from '../xr/headset.js';
+import { createHeadsetRenderer, defaultSep, headQuaternion, readLenses, saveLenses, sharpRatio } from '../xr/headset.js';
 import { canvasPanel, F, wrap, plate, drawInfo } from '../xr/panels.js';
+import { createMenu, MENU_HELP } from '../xr/menu.js';
 import { createRemote } from '../xr/remote.js';
+import { createLive } from '../xr/live.js';
 import { sound, wakeSound } from '../xr/sounds.js';
 
 // where the twelve fleet vehicles stand: x, z, heading. Six along the back wall, four opposite, two in front of the hall.
-const IN = -Math.PI / 2, OUT = Math.PI / 2, HS_KEY = 'ratha.headset';
+const IN = -Math.PI / 2, OUT = Math.PI / 2;
 const LAYOUT = [['A01', -40, -17, IN], ['B02', -24, -17, IN], ['B01', -8, -17, IN], ['B03', 8, -17, IN], ['M01', 24, -17, IN], ['A02', 40, -17, IN],
   ['M02', -40, 13, OUT], ['B04', -24, 13, OUT], ['A03', 24, 13, OUT], ['A04', 40, 13, OUT], ['A05', -30, 44, IN], ['M03', 30, 44, IN]];
 const EYE = 1.65;
@@ -112,7 +114,7 @@ export async function mount(page, { query = {} } = {}) {
     lettering(ready, state.fleet ? `READINESS ${Math.round(state.fleet.readiness * 100)}%` : 'READINESS', state.fleet ? `${state.fleet.counts.FMC} READY · ${state.fleet.counts.PMC} LIMITED · ${state.fleet.counts.NMC} GROUNDED` : 'LIVE FROM THE FLEET'); drawWall();
   };
   // canvas text needs the web fonts loaded first; repaint every canvas panel once they are
-  Promise.all(['800 40px "Big Shoulders Stencil Display"', '700 40px "Barlow Condensed"', '500 30px "Barlow"', '500 24px "IBM Plex Mono"'].map(f => document.fonts.load(f))).then(() => { refreshBoards(); jobCard(); drawMenu(); }).catch(() => {});
+  Promise.all(['800 40px "Big Shoulders Stencil Display"', '700 40px "Barlow Condensed"', '500 30px "Barlow"', '500 24px "IBM Plex Mono"'].map(f => document.fonts.load(f))).then(() => { refreshBoards(); jobCard(); menu.redraw(); }).catch(() => {});
 
   // ---------- the twelve fleet vehicles and their status boards ----------
   const asked = FLEET.find(v => v.id === query.vehicle);   // sent from the laptop
@@ -141,7 +143,7 @@ export async function mount(page, { query = {} } = {}) {
 
   // ---------- duties: something to do for every feature ----------
   const DUTY = { engine: 'Lift out a power pack', part: 'Replace a faulty part', drone: 'Inspect with the drone', fire: 'Put out an engine fire', drive: 'Drive a vehicle 150 m', hits: 'Hit 3 targets on the range', heli: 'Fly in the helicopter', tower: 'Go up the control tower', scramble: 'Sound the scramble alarm', drill: 'Solve a fault drill' }, done = new Set();
-  function duty(id, n) { if (!DUTY[id] || done.has(id) || (id === 'hits' && n < 3)) return; done.add(id); sound.good(); setTimeout(() => tell(`DUTY ${done.size} OF ${Object.keys(DUTY).length} DONE`, DUTY[id]), 2600); drawMenu(); }
+  function duty(id, n) { if (!DUTY[id] || done.has(id) || (id === 'hits' && n < 3)) return; done.add(id); sound.good(); setTimeout(() => tell(`DUTY ${done.size} OF ${Object.keys(DUTY).length} DONE`, DUTY[id]), 2600); }
 
   // ---------- messages: a caption that floats above the line of sight for a few seconds ----------
   const cap = canvasPanel(1.5, 0.3, 480); cap.mesh.visible = false; cap.mesh.renderOrder = 72; cap.mesh.material.depthTest = false; scene.add(cap.mesh); let capT = 0;
@@ -220,17 +222,17 @@ export async function mount(page, { query = {} } = {}) {
 
   // ---------- controls: one stick, one trigger, one back button, whatever they come from ----------
   const keys = new Set(), center = new THREE.Vector2(0, 0), ray = new THREE.Raycaster(); camera.rotation.order = 'YXZ'; ray.far = 60;
-  const hs = { on: false, live: false, stereo: null, down: 0, target: null, dist: 8, centered: false, lock: null, menuPinned: false, slow: 0, fast: 0, res: 1, raised: false, rate: { n: 0, t: 0, logs: 0 }, pulse: 0, cfg: (() => { try { return JSON.parse(localStorage.getItem(HS_KEY)) || {}; } catch { return {}; } })() };
-  const onKey = e => { if (S.mode !== 'desktop') return; const k = e.key.toLowerCase(); if (e.type === 'keydown') { keys.add(k); if (e.repeat) return; if (k === 'enter' || k === ' ') { e.preventDefault(); activate(hs.target); } if (k === 'q') back(); if (k === 'm') pinMenu(!menu.group.visible); if (k === 'x') toggle('xray'); if (k === 'h') toggle('heat'); } else keys.delete(k); };
+  const hs = { on: false, live: false, stereo: null, down: 0, target: null, dist: 8, centered: false, lock: null, taken: false, slow: 0, fast: 0, res: 1, raised: false, rate: { n: 0, t: 0, logs: 0 }, pulse: 0, cfg: readLenses() };
+  const onKey = e => { if (S.mode !== 'desktop') return; const k = e.key.toLowerCase(); if (e.type === 'keydown') { keys.add(k); if (e.repeat) return; if (k === 'enter' || k === ' ') { e.preventDefault(); activate(hs.target); } if (k === 'q') back(); if (k === 'm') showMenu(!(menu.isOpen && (menu.facing || !menu.pinned))); if (k === 'x') toggle('xray'); if (k === 'h') toggle('heat'); } else keys.delete(k); };
   addEventListener('keydown', onKey); addEventListener('keyup', onKey);
   const onMouse = e => { if (!locked) return; yaw -= e.movementX * 0.0022; pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.4, 1.4); }; document.addEventListener('mousemove', onMouse);
   const onLock = () => { locked = document.pointerLockElement === renderer.domElement; $('[data-help]', page).textContent = S.mode === 'desktop' ? (locked ? 'WASD move · Shift run · mouse look · click use · Q back / step out · M menu · X x-ray · H heat · Esc release' : 'Click the view to look around') : ''; }; document.addEventListener('pointerlockchange', onLock);
   let drag = null;
-  renderer.domElement.addEventListener('pointerdown', e => { if (S.mode === 'desktop') { hs.mouse = locked; if (!locked && !isPhone()) renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); drag = { x: e.clientX, y: e.clientY, moved: false }; } if (S.mode === 'cardboard' && hs.live) hs.down = performance.now(); });
+  renderer.domElement.addEventListener('pointerdown', e => { if (S.mode === 'desktop') { hs.mouse = locked; if (locked && hs.target?.kind === 'menu') { hs.taken = true; activate(hs.target); } if (!locked && !isPhone()) renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); drag = { x: e.clientX, y: e.clientY, moved: false }; } if (S.mode === 'cardboard' && hs.live) { hs.down = performance.now(); if (hs.target?.kind === 'menu') { hs.taken = true; activate(hs.target); } } });   // the menu acts when the trigger goes down, so its handles can be held
   renderer.domElement.addEventListener('pointermove', e => { if (drag && !locked) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; yaw -= dx * 0.004; pitch = THREE.MathUtils.clamp(pitch - dy * 0.004, -1.4, 1.4); drag.x = e.clientX; drag.y = e.clientY; } });
   const onUp = e => {
-    if (S.mode === 'desktop' && drag) { if (locked && hs.mouse) activate(hs.target); else if (!locked && !drag.moved) { const q = renderer.domElement.getBoundingClientRect(); activate(pickAt(new THREE.Vector2(((e.clientX - q.left) / q.width) * 2 - 1, 1 - ((e.clientY - q.top) / q.height) * 2))); } }
-    if (S.mode === 'cardboard' && hs.down) { if (performance.now() - hs.down < 350) { hs.pulse = 0.7; activate(hs.target); } hs.down = 0; } drag = null; touchMove = false; hs.mouse = false;
+    if (S.mode === 'desktop' && drag) { if (locked && hs.mouse) { if (!hs.taken) activate(hs.target); } else if (!locked && !drag.moved) { const q = renderer.domElement.getBoundingClientRect(); activate(pickAt(new THREE.Vector2(((e.clientX - q.left) / q.width) * 2 - 1, 1 - ((e.clientY - q.top) / q.height) * 2))); } }
+    if (S.mode === 'cardboard' && hs.down) { if (!hs.taken && performance.now() - hs.down < 350) { hs.pulse = 0.7; activate(hs.target); } hs.down = 0; } drag = null; touchMove = hs.taken = hs.mouse = false;
   };
   addEventListener('pointerup', onUp);
   function onOrient(e) { orient = e; }
@@ -241,13 +243,14 @@ export async function mount(page, { query = {} } = {}) {
   }
   const remote = createRemote({
     onSelect: () => { if (hs.live) { hs.pulse = 0.35; activate(hs.target); } }, onBack: () => { if (hs.live) back(); },
-onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.held,
+onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.held || hs.target?.kind === 'menu',
   });
 
   const fwd = new THREE.Vector3(), right = new THREE.Vector3(), oq = new THREE.Quaternion(), was = new THREE.Vector3(), stick = { x: 0, y: 0 }; let strideLeft = 0.78, jog = 0;
   function readStick() {
     stick.x = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0); stick.y = (keys.has('w') || keys.has('arrowup') || touchMove ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     remote.live = !!(hs.on && hs.live); if (remote.live) { const s = remote.poll(); stick.x = THREE.MathUtils.clamp(stick.x + s.x, -1, 1); stick.y = THREE.MathUtils.clamp(stick.y + s.y, -1, 1); }
+    hs.push = stick.y; if (menu.busy) stick.x = stick.y = 0;   // the stick brings a held menu nearer or further away
   }
   function walk(dt) {   // after a second at full stick the walk becomes a run: the base is 300 m across
     const l = Math.hypot(stick.x, stick.y); jog = l > 0.85 ? Math.min(1, jog + dt * 0.7) : Math.max(0, jog - dt * 3); if (l < 0.05) return;
@@ -259,19 +262,19 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     }
     strideLeft -= Math.hypot(p.x - was.x, p.z - was.z); if (strideLeft < 0) { strideLeft = 0.78 + jog * 0.4; sound.step(); }
   }
-  stage.onTick(dt => {
+  stage.onTick(dt => { hs.dt = dt;
     const active = S.mode === 'desktop' || (S.mode === 'cardboard' && (hs.live || !hs.on || orient));
     if (S.mode === 'desktop' || S.mode === 'cardboard') {
       if (S.mode === 'cardboard' && orientQuat(oq)) camera.quaternion.copy(oq).premultiply(qy.setFromAxisAngle(camera.up, yawOffset.v)); else camera.rotation.set(pitch, yaw, 0);
       camera.getWorldDirection(dirNow); fwd.copy(dirNow).setY(0).normalize(); right.crossVectors(fwd, camera.up).normalize(); readStick();
-      if (hs.down && performance.now() - hs.down > 350 && !life.blaze.held) touchMove = true;   // without a remote: hold a finger on the screen to walk
+      if (hs.down && performance.now() - hs.down > 350 && !hs.taken && !life.blaze.held) touchMove = true;   // without a remote: hold a finger on the screen to walk
       Object.assign(life.fly.stick, stick); life.fly.look.copy(dirNow); if (life.driver) life.driveTick(dt, stick, dirNow); else if (!life.fly.ride) { if (active) walk(dt); camera.position.y = (S.perch ? TOWER.y : groundY(camera.position.x, camera.position.z)) + EYE; }
     }
     hs.pulse = Math.max(0, hs.pulse - dt);
-    life.update(dt, { live: S.mode === 'desktop' || (hs.on && hs.live), trigger: remote.down || hs.pulse > 0 || (locked && !!drag) || (hs.down && life.blaze.held) }); if (held || returning.length) { carry(dt); base.shadows(); }
+    life.update(dt, { live: S.mode === 'desktop' || (hs.on && hs.live), trigger: !menu.busy && hs.target?.kind !== 'menu' && (remote.down || hs.pulse > 0 || (locked && !!drag) || (hs.down && life.blaze.held)) }); if (held || returning.length) { carry(dt); base.shadows(); }
     base.update(dt, camera.position); fx.lit.setScalar(THREE.MathUtils.lerp(1, 0.16, base.U.uNight.value)); fx.update(dt, renderer.domElement.height);
     camera.updateMatrixWorld(); camera.getWorldDirection(dirNow); upNow.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    if (capT > 0) { capT -= dt; if (capT <= 0) cap.mesh.visible = false; else { cap.mesh.visible = !menu.group.visible; hang(cap.mesh, 2.4, 0.27); } }
+    if (capT > 0) { capT -= dt; if (capT <= 0) cap.mesh.visible = false; else { cap.mesh.visible = !menu.facing || menu.pinned; hang(cap.mesh, 2.4, 0.27); } }
     const d = life.driver; hud(d ? `${Math.round(life.speed)} km/h  ·  ${d.model.type === 'MBT' ? (life.reload > 0 ? 'RELOADING' : 'TRIGGER: FIRE') : 'STICK: DRIVE'}  ·  BACK: STEP OUT` : life.fly.ride ? `${Math.round(life.heli.position.y)} m  ·  ${life.fly.auto ? 'TRIGGER: FLY IT' : life.heli.position.y > 1.5 ? `${Math.round(Math.hypot(life.fly.v.x, life.fly.v.z) * 3.6)} km/h  ·  LOOK DOWN: LAND` : 'STICK: FLY  ·  TRIGGER: TOUR'}  ·  BACK: GET OUT` : life.blaze.held ? `FIRE ${Math.round(life.blaze.hp * 100)}%  ·  HOLD TRIGGER TO SPRAY` : S.perch ? 'BACK: DOWN TO THE GROUND' : ''); if (bar.mesh.visible) hang(bar.mesh, 1.6, -0.27, 1.25);
     if (S.mode === 'desktop' || S.mode === 'cardboard') tickGaze(dt);
     if (S.drill && !S.drill.done && S.mode !== 'xr') { const q = $('[data-panel] .mono', page); if (q) q.textContent = `JOB CARD · OPEN · ${Math.round((performance.now() - S.drill.t0) / 1000)} s`; }
@@ -312,7 +315,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   const reading = () => [info.mesh, job.mesh, ...bays.filter(b => b.model.near).map(b => b.board.mesh)];
   function pickAt(ndc) {
     ray.setFromCamera(ndc, camera);
-    if (menu.group.visible) { const m = ray.intersectObjects(menu.buttons, false)[0]; if (m) { hs.dist = m.distance; return { kind: 'menu', obj: m.object }; } }
+    const onMenu = ndc === center ? menu.target : menu.hit(ray.ray.origin, ray.ray.direction); if (onMenu) { hs.dist = onMenu.dist; return onMenu; }
     if (life.driver || life.fly.ride || life.blaze.held) { hs.dist = life.driver ? 40 : 6; return { kind: life.driver ? 'gun' : life.fly.ride ? 'pilot' : 'none', obj: camera }; }
     if (held) { hs.dist = 0.8; return { kind: 'held', obj: held.obj }; }
     const near = life.near(), list = [...reading(), ...life.actors.filter(a => !a.off).map(a => a.mesh), base.floor, base.walkPlane];
@@ -330,7 +333,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   function activate(t) {
     if (!t) return; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(18);
     if (hs.wantFull && navigator.userActivation?.isActive) { hs.wantFull = false; document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); }
-    if (t.kind === 'menu') { sound.tick(); t.obj.userData.btn?.run(); if (menu.group.visible) drawMenu(); }
+    if (t.kind === 'menu') menu.press(t);
     else if (t.kind === 'gun') life.shoot();
     else if (t.kind === 'pilot') life.swapPilot();
     else if (t.kind === 'held') release();
@@ -344,11 +347,11 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     else if (t.kind === 'floor') { if (S.mode === 'xr') teleport(t.point); }
     aim.key = '';
   }
-  function enter(b) { life.leave(); if (S.scenario === 'drill') return tell('DRILL RUNNING', 'Finish or end the fault drill first.'); if (held) release(true); if (menu.group.visible) pinMenu(false); S.perch = false; life.drop(); if (!life.drive(b)) return; select(null); face(b.x + Math.cos(b.a) * 20, b.z - Math.sin(b.a) * 20); tell(b.model.type === 'MBT' ? 'YOU ARE THE COMMANDER' : 'YOU ARE DRIVING', b.model.type === 'MBT' ? 'Stick drives. The gun follows your eyes. Fire on the range.' : 'Stick drives, back button steps out.'); }
+  function enter(b) { life.leave(); tuck(); if (S.scenario === 'drill') return tell('DRILL RUNNING', 'Finish or end the fault drill first.'); if (held) release(true); S.perch = false; life.drop(); if (!life.drive(b)) return; select(null); face(b.x + Math.cos(b.a) * 20, b.z - Math.sin(b.a) * 20); tell(b.model.type === 'MBT' ? 'YOU ARE THE COMMANDER' : 'YOU ARE DRIVING', b.model.type === 'MBT' ? 'Stick drives. The gun follows your eyes. Fire on the range.' : 'Stick drives, back button steps out.'); }
   function back() {
-    if (menu.group.visible) return pinMenu(false); if (life.driver) { life.stepOut(); refreshBoards(); return; } if (life.fly.ride) { life.leave(); return tell('YOU ARE OUT', 'Click the helicopter to fly again.', 3); } if (held) return release(true);
+    if (menu.facing && !(menu.pinned && (life.driver || life.fly.ride))) return menu.close(); if (life.driver) { life.stepOut(); refreshBoards(); return; } if (life.fly.ride) { life.leave(); return tell('YOU ARE OUT', 'Click the helicopter to fly again.', 3); } if (held) return release(true);
     if (life.blaze.held) return life.drop();
-    if (S.perch) { S.perch = false; camera.position.set(TOWER.x, EYE, TOWER.z - 6); return; } if (info.mesh.visible) return select(null); pinMenu(true);
+    if (S.perch) { S.perch = false; camera.position.set(TOWER.x, EYE, TOWER.z - 6); return; } if (info.mesh.visible) return select(null); showMenu(true);
   }
   life.climb = () => { life.leave(); if (life.driver) life.stepOut(); life.drop(); if (held) release(true); S.perch = true; camera.position.set(TOWER.x, TOWER.y + EYE, TOWER.z - 5); face(0, 40); duty('tower'); sound.motor(1.5); tell('CONTROL TOWER', 'The whole base below you. Walk round the balcony.'); };
 
@@ -360,7 +363,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     else if (t?.kind === 'part') text = [PART_LABELS[t.obj.userData.part], S.scenario === 'drill' ? 'this is the fault' : 'take it in your hand'];
     else if (t?.kind === 'actor') text = t.actor.label;
     else if (t?.kind === 'zone') text = t.bay.model.zoneLabel(zoneOf(t));
-    m.visible = !!text && !menu.group.visible; if (!m.visible) return; const key = text.join('|');
+    m.visible = !!text && !menu.busy; if (!m.visible) return; const key = text.join('|');
     if (key !== aim.key) { aim.key = key; const { c, g } = aim.p, W = c.width, H = c.height; g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(16,18,12,.82)'; g.fillRect(0, 0, W, H); g.fillStyle = '#E8571B'; g.fillRect(0, 0, 8, H); F(g, 46, 'Barlow Condensed', 700); g.fillStyle = '#EFE8D2'; g.fillText(text[0].toUpperCase(), 24, 48, W - 36); F(g, 34, 'Barlow Condensed', 600); g.fillStyle = '#F2A24E'; g.fillText((S.mode === 'desktop' ? 'CLICK: ' : 'TRIGGER: ') + text[1], 24, 88, W - 36); aim.p.tex.needsUpdate = true; }
     const d = THREE.MathUtils.clamp(hs.dist * 0.96, 0.7, 14); hang(m, d, -0.12, d * 0.56);
   }
@@ -368,19 +371,19 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 12), gaze.material); dot.renderOrder = 999; gaze.add(dot);
   function tickGaze(dt) {
     if (S.mode === 'cardboard' && !hs.centered && orientQuat(oq)) { face(0, -17); hs.centered = true; } gaze.visible = S.mode === 'desktop' || hs.live; if (!gaze.visible) return;
-    if (menu.group.visible && !life.driver && menu.group.position.distanceTo(camera.position) > 2.2) pinMenu(false);
+    menu.update(dt, { eye: camera.position, dir: dirNow, quat: camera.quaternion, down: remote.down || hs.taken || keys.has('enter') || keys.has(' '), stick: hs.push || 0 });
     const t = pickAt(center), w = hs.target; hs.target = t;
     // looking down brings the menu up, looking ahead again puts it away
     if (S.mode === 'cardboard') {
-      if (dirNow.y > -0.2) { hs.lowReady = true; hs.lowT = 0; if (hs.lowMenu && (hs.upT = (hs.upT || 0) + dt) > 0.5) pinMenu(false); } else hs.upT = 0;
+      if (dirNow.y > -0.2) { hs.lowReady = true; hs.lowT = 0; if (hs.lowMenu && !menu.pinned && !menu.busy && (hs.upT = (hs.upT || 0) + dt) > 0.5) showMenu(false); } else hs.upT = 0;
       const part = t && dirNow.y > -0.85 && ['part', 'zone', 'actor'].includes(t.kind);
-      if (hs.lowReady && dirNow.y < -0.58 && !menu.group.visible && !part && !held && !life.driver && !life.fly.ride && !life.blaze.held && Math.hypot(stick.x, stick.y) < 0.1) { hs.lowT = (hs.lowT || 0) + dt; if (hs.lowT > 0.45) { hs.lowReady = false; pinMenu(true, true); } } else if (dirNow.y >= -0.58) hs.lowT = 0;
-    } if (t?.obj !== w?.obj && (t?.kind === 'menu' || w?.kind === 'menu')) drawMenu(); showAim(t);
+      if (hs.lowReady && dirNow.y < -0.58 && !menu.facing && (!menu.pinned || menu.far) && !part && !held && !life.driver && !life.fly.ride && !life.blaze.held && Math.hypot(stick.x, stick.y) < 0.1) { hs.lowT = (hs.lowT || 0) + dt; if (hs.lowT > 0.45) { hs.lowReady = false; showMenu(true, true); } } else if (dirNow.y >= -0.58) hs.lowT = 0;
+    } if (t?.obj !== w?.obj && t?.part && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); showAim(t);
     // keep it smooth: give up the costliest effects first on a slow phone
-    const real = performance.now(), step = Math.min(0.25, (real - (hs.last || real)) / 1000); hs.last = real; if (step > 0 && hs.on) { if (step > 1 / 38) { hs.slow += step; hs.fast = 0; } else hs.fast += step; if (hs.fast > 4) hs.slow = 0; if (hs.slow > 2.5) { hs.slow = 0; easeOff(); } else if (hs.fast > 20 && hs.res < 1 && !hs.raised) { hs.raised = true; hs.fast = 0; hs.res = Math.min(1, hs.res + 0.15); keepPicture(); }
+    const real = performance.now(), step = Math.min(0.25, (real - (hs.last || real)) / 1000); hs.last = real; if (step > 0 && hs.on) { if (step > 1 / 38) { if (!live.givesWay) hs.slow += step; hs.fast = 0; } else hs.fast += step; if (hs.fast > 4) hs.slow = 0; if (hs.slow > 2.5) { hs.slow = 0; easeOff(); } else if (hs.fast > 20 && hs.res < 1 && !hs.raised) { hs.raised = true; hs.fast = 0; hs.res = Math.min(1, hs.res + 0.15); keepPicture(); }
       const r = hs.rate; r.n++; if ((r.t += step) > (r.logs ? 20 : 5) && r.logs < 20) { const c = renderer.domElement; remote.log(`VR: ${Math.round(r.n / r.t)} pictures a second at ${c.width} x ${c.height}, effects level ${base.quality}`); r.logs++; r.n = r.t = 0; } }
     // the dot sits at the depth of what you look at: any nearer and each eye would see its own dot
-    const usable = t && t.kind !== 'floor' && t.kind !== 'panel' && t.kind !== 'none' && t.kind !== 'pilot', d = THREE.MathUtils.clamp(hs.dist * 0.98, 0.6, 30); gaze.position.z = -d; gaze.scale.setScalar(((usable ? 1.35 : 1) * d) / 0.6); gaze.material.color.set(usable ? 0xF07A3A : 0xEFE8D2);
+    const usable = t && t.kind !== 'floor' && t.kind !== 'panel' && t.kind !== 'none' && t.kind !== 'pilot', d = THREE.MathUtils.clamp(hs.dist * 0.98, 0.6, 30); gaze.position.z = -d; gaze.scale.setScalar(((t?.kind === 'menu' ? 0.75 : usable ? 1.35 : 1) * d) / 0.6); gaze.material.color.set(usable ? 0xF07A3A : 0xEFE8D2);
   }
   function easeOff() {
     const q = base.quality; if (q < 2) base.setQuality(q + 1); else if (hs.res > 0.9) hs.res = 0.85; else if (q < 3) base.setQuality(3); else if (hs.res > 0.6) hs.res -= 0.13; else return;   // a sharp picture matters more than glow and mirrors
@@ -391,48 +394,40 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   function fitPicture() { if (!hs.on) return; renderer.setPixelRatio(sharpRatio(renderer.domElement) * hs.res); stage.resize(); }
   addEventListener('resize', fitPicture); visualViewport?.addEventListener('resize', fitPicture);
 
-  // ---------- menu: four pages, opened with the back button ----------
-  const menu = { group: new THREE.Group(), buttons: [], page: 0, slots: [], tabs: [] }; menu.group.visible = false; scene.add(menu.group);
-  const m = () => now().model, go2 = (x, z, fx2, fz) => () => jump(x, z, fx2, fz);
+  // what one eye sees, for the laptop
+  const live = createLive(renderer, { kind: 'vr', title: '', slowAt: 1 / 36, log: s => remote.log(s), onWatched: () => setTimeout(() => { if (live.watched) tell('LIVE ON THE LAPTOP', 'Others see what you see.', 4); }, Math.max(0, capT) * 1000 + 200) });   // after the text that is being read
+
+  // ---------- menu: opened with the back button or by looking down (src/xr/menu.js) ----------
+  const m = () => now().model, B = (label, icon, run, on, more) => ({ label, icon, run, on, ...more });
+  const place = (label, icon, x, z, fx2, fz) => B(label, icon, () => jump(x, z, fx2, fz)), ev = (label, icon, id) => B(label, icon, () => { tuck(); life.run[id](); });
+  const spacing = () => { const s = hs.stereo; return s ? s.layout().sep / renderer.domElement.clientWidth : 0.5; };
   const PAGES = [
-    ['Vehicle', [
-      ['Previous vehicle', () => walkTo((S.focus + bays.length - 1) % bays.length)], ['Next vehicle', () => walkTo((S.focus + 1) % bays.length)], ['Drive this one', () => enter(now())],
-      [() => (m().goal.pack ? 'Pack back in' : 'Lift out engine'), () => pack(now()), () => m().goal.pack], ['Take apart', () => { if (!m().goal.pack) pack(now()); toggle('explode'); sound.motor(1.2); }, () => m().explodeTarget], ['X-ray', () => toggle('xray'), () => m().xray],
-      [() => (m().engine ? 'Stop engine' : 'Start engine'), () => { const on = !m().engine; bays.forEach(b => b.model.setEngineRunning(false)); m().setEngineRunning(on); }, () => m().engine], ['Turn turret', () => { if (m().use('turret')) sound.motor(1.4); }], ['Lights', () => { const g = m().goal; g.lights = g.lights ? 0 : 1; }, () => m().goal.lights],
-      ['Drone scan', () => { life.scanStart(now()); pinMenu(false); }], ['Health colours', () => toggle('heat'), () => S.heat], [() => (S.scenario === 'drill' ? 'End fault drill' : 'Fault drill'), () => { pinMenu(false); setScenario(S.scenario === 'drill' ? 'free' : 'drill'); }, () => S.scenario === 'drill'],
-    ]],
-    ['Events', [
-      ['Scramble', () => ev('scramble')], ['Engine fire', () => ev('fire')], ['Flypast', () => ev('jets')], ['Range salvo', () => ev('salvo')], ['Dust storm', () => ev('storm')], [() => (base.night ? 'Make it day' : 'Make it night'), () => { base.night = base.night ? 0 : 1; }, () => base.night],
-      ['Fly helicopter', () => { pinMenu(false); jump(PAD.x - 6, PAD.z + 6, 0, 178); life.board(); }], ['Fire tank gun', () => { pinMenu(false); const t = life.bodies.find(b => b.driveOnly && b.model.root.name === 'BASTION-R'); enter(t); }], ['New fault drill', () => { pinMenu(false); if (S.scenario === 'drill') startDrill(); else setScenario('drill'); }],
-    ]],
-    ['Go to', [
-      ['Hall', go2(0, 6, 0, -17)], ['Hall door', go2(9, 33, 0, 90)], ['Yard flag', go2(-6, 64, 0, 56)], ['Tank parade', go2(-32, 77, -70, 77)], ['Helipad', go2(PAD.x - 11, PAD.z - 12, PAD.x, PAD.z)], ['Tower top', () => { pinMenu(false); life.climb(); }],
-      ['Firing range', go2(8, 172, 4, 260)], ['Ring road', go2(6, 141, -40, 150)], ['Fuel depot', go2(-62, 122, -80, 136)],
-    ]],
-    ['View', [
-      ['Recenter', () => { face(now().x, now().z); pinMenu(false); }], ['Images closer', () => fit(-0.012)], ['Images apart', () => fit(0.012)], [() => `Zoom ${{ 100: 'far', 90: 'wide', 80: 'normal', 70: 'near' }[hs.stereo?.cfg.fov] || ''}`, () => { const c = hs.stereo?.cfg; if (!c) return; c.fov = c.fov <= 70 ? 100 : Math.round(c.fov / 10) * 10 - 10; fit(0); }],
-      [() => `Stick turned ${remote.turn * 90}°`, () => remote.rotate()], [() => (remote.learning ? 'Press trigger…' : 'Learn trigger'), () => setTimeout(() => { remote.learn(); drawMenu(); }, 400)], ['Close info', () => select(null)], ['AR: my own room', () => { location.href = quick ? '/ar' : '#/arvr'; }], ['Exit VR', () => { pinMenu(false); if (life.driver) life.stepOut(); if (quick) quickPause(); else launch(); }],
-    ]],
+    { name: 'Look', icon: 'eye', items: [
+      B(() => (m().goal.pack ? 'Pack back in' : 'Lift out engine'), 'package-open', () => pack(now()), () => m().goal.pack), B('Take apart', 'expand', () => { if (!m().goal.pack) pack(now()); toggle('explode'); sound.motor(1.2); }, () => m().explodeTarget), B('X-ray', 'scan-eye', () => toggle('xray'), () => m().xray),
+      B('Health colours', 'heart-pulse', () => toggle('heat'), () => S.heat), B('Drone scan', 'scan-line', () => { life.scanStart(now()); tuck(); }), B('Close info', 'x', () => select(null))] },
+    { name: 'Vehicle', icon: 'truck', items: [
+      B('Previous vehicle', 'chevron-left', () => walkTo((S.focus + bays.length - 1) % bays.length)), B('Next vehicle', 'chevron-right', () => walkTo((S.focus + 1) % bays.length)), B('Drive this one', 'gamepad-2', () => enter(now())),
+      B(() => (m().engine ? 'Stop engine' : 'Start engine'), 'power', () => { const on = !m().engine; bays.forEach(b => b.model.setEngineRunning(false)); m().setEngineRunning(on); }, () => m().engine), B('Turn turret', 'rotate-3d', () => { if (m().use('turret')) sound.motor(1.4); }), B('Lights', 'lightbulb', () => { const g = m().goal; g.lights = g.lights ? 0 : 1; }, () => m().goal.lights),
+      B(() => (S.scenario === 'drill' ? 'End fault drill' : 'Fault drill'), 'target', () => { tuck(); setScenario(S.scenario === 'drill' ? 'free' : 'drill'); }, () => S.scenario === 'drill')] },
+    { name: 'Events', icon: 'siren', items: [
+      ev('Scramble', 'siren', 'scramble'), ev('Engine fire', 'flame', 'fire'), ev('Flypast', 'plane', 'jets'), ev('Range salvo', 'bomb', 'salvo'), ev('Dust storm', 'wind', 'storm'), B(() => (base.night ? 'Make it day' : 'Make it night'), () => (base.night ? 'sun' : 'moon'), () => { base.night = base.night ? 0 : 1; }, () => base.night),
+      B('Fly helicopter', 'helicopter', () => { jump(PAD.x - 6, PAD.z + 6, 0, 178); life.board(); }), B('Fire tank gun', 'crosshair', () => enter(life.bodies.find(b => b.driveOnly && b.model.root.name === 'BASTION-R'))), B('New fault drill', 'refresh-cw', () => { tuck(); if (S.scenario === 'drill') startDrill(); else setScenario('drill'); })] },
+    { name: 'Go to', icon: 'compass', items: [
+      place('Hall', 'warehouse', 0, 6, 0, -17), place('Hall door', 'door-open', 9, 33, 0, 90), place('Yard flag', 'flag', -6, 64, 0, 56), place('Tank parade', 'truck', -32, 77, -70, 77), place('Helipad', 'circle-parking', PAD.x - 11, PAD.z - 12, PAD.x, PAD.z), B('Tower top', 'tower-control', () => { tuck(); life.climb(); }),
+      place('Firing range', 'target', 8, 172, 4, 260), place('Ring road', 'route', 6, 141, -40, 150), place('Fuel depot', 'fuel', -62, 122, -80, 136)] },
+    { name: () => `Duties ${done.size}/${Object.keys(DUTY).length}`, icon: 'clipboard-list', key: () => done.size, paint(g, W, H) {
+      const all = Object.entries(DUTY), row = H / all.length; g.clearRect(0, 0, W, H); all.forEach(([id, t], i) => { const y = row * (i + 0.5), ok = done.has(id); g.strokeStyle = ok ? '#7FB069' : '#C9C3A4'; g.lineWidth = 2.5; g.strokeRect(8, y - 11, 22, 22); if (ok) { g.fillStyle = '#7FB069'; g.fillRect(12, y - 7, 14, 14); } g.fillStyle = ok ? '#7FB069' : '#EFE8D2'; F(g, 33, 'Barlow Condensed', 600); g.textBaseline = 'middle'; g.fillText(t, 48, y + 1, W - 60); g.textBaseline = 'alphabetic'; });
+    } },
+    { name: 'Settings', icon: 'settings', sliders: [{ label: 'Image spacing', text: () => `${Math.round(spacing() * 100)}%`, get: () => (spacing() - 0.3) / 0.32, set: v => fit(0.3 + v * 0.32 - spacing()), step: d => fit(d * 0.004), run: (d, dt) => fit(d * dt * 0.03) }], items: [
+      B('Recenter', 'locate-fixed', () => { face(now().x, now().z); tuck(); }), B(() => `Zoom ${{ 100: 'far', 90: 'wide', 80: 'normal', 70: 'near' }[hs.stereo?.cfg.fov] || ''}`, 'zoom-in', () => { const c = hs.stereo?.cfg; if (!c) return; c.fov = c.fov <= 70 ? 100 : Math.round(c.fov / 10) * 10 - 10; fit(0); }), B(() => (remote.learning ? 'Press trigger…' : 'Learn trigger'), 'mouse-pointer-click', () => setTimeout(() => remote.learn(), 400)),
+      B(() => `Stick turned ${remote.turn * 90}°`, 'rotate-cw', () => remote.rotate()), B('AR: my own room', 'scan', () => { location.href = quick ? '/ar' : '#/arvr'; }), B('Exit VR', 'log-out', () => { menu.close(); if (life.driver) life.stepOut(); if (quick) quickPause(); else launch(); })] },
   ];
-  const ev = id => { pinMenu(false); life.run[id](); };
-  const slot = (x, y, w, h) => { const p = canvasPanel(w, h, 800); p.mesh.position.set(x, y, 0); p.mesh.renderOrder = 65; p.mesh.material.depthTest = false; p.mesh.userData.p = p; menu.group.add(p.mesh); menu.buttons.push(p.mesh); return p.mesh; };
-  PAGES.forEach(([name], i) => { const b = slot((i - 1.5) * 0.28, 0.42, 0.265, 0.09); b.userData.btn = { label: () => name, run: () => { menu.page = i; }, isOn: () => menu.page === i }; menu.tabs.push(b); });
-  for (let i = 0; i < 12; i++) menu.slots.push(slot(((i % 3) - 1) * 0.375, 0.28 - Math.floor(i / 3) * 0.155, 0.355, 0.135));
-  const duties = canvasPanel(0.72, 0.62, 560); duties.mesh.position.set(0.98, 0.1, 0.12); duties.mesh.rotation.y = -0.34; duties.mesh.renderOrder = 65; duties.mesh.material.depthTest = false; menu.group.add(duties.mesh);
-  function drawMenu() {
-    if (!menu.group.visible) return;
-    menu.slots.forEach((s, i) => { const d = PAGES[menu.page][1][i]; s.visible = !!d; s.userData.btn = d ? { label: typeof d[0] === 'function' ? d[0] : () => d[0], run: d[1], isOn: d[2] } : null; });
-    menu.buttons.forEach(q => {
-      const b = q.userData.btn; if (!b) return; const { c, g, tex } = q.userData.p, W = c.width, H = c.height, hot = hs.target?.obj === q, text = b.label().toUpperCase(), on2 = !!b.isOn?.(), key = `${text}|${hot}|${on2}`; if (q.userData.key === key) return; q.userData.key = key;
-      g.clearRect(0, 0, W, H); g.fillStyle = on2 ? '#E8571B' : 'rgba(20,23,15,.94)'; g.fillRect(0, 0, W, H); g.strokeStyle = hot ? '#F2C14E' : 'rgba(230,222,198,.5)'; g.lineWidth = hot ? 12 : 4; g.strokeRect(6, 6, W - 12, H - 12);
-      let size = H > 90 ? 48 : 40; F(g, size, 'Barlow Condensed', 700); while (g.measureText(text).width > W - 34 && size > 26) F(g, (size -= 2), 'Barlow Condensed', 700); g.fillStyle = '#EFE8D2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, H / 2 + 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; tex.needsUpdate = true;
-    });
-    const { c, g } = duties, W = c.width, H = c.height, names = Object.entries(DUTY); g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(20,23,15,.94)'; g.fillRect(0, 0, W, H); g.fillStyle = '#E8571B'; g.fillRect(0, 0, W, 6); F(g, 38, 'Big Shoulders Stencil Display', 800); g.fillStyle = '#EFE8D2'; g.fillText(`DUTIES ${done.size}/${names.length}`, 20, 48);
-    names.forEach(([id, t], i) => { const y = 82 + i * 28; g.strokeStyle = '#C9C3A4'; g.lineWidth = 2; g.strokeRect(22, y - 14, 14, 14); if (done.has(id)) { g.fillStyle = '#7FB069'; g.fillRect(24, y - 12, 10, 10); } g.fillStyle = done.has(id) ? '#7FB069' : '#C9C3A4'; F(g, 25, 'Barlow Condensed', 600); g.fillText(t, 48, y, W - 60); }); duties.tex.needsUpdate = true;
-  }
-  function pinMenu(on2, low) { menu.group.visible = on2; hs.menuPinned = on2; hs.lowMenu = !!(on2 && low); if (!on2) return; camera.getWorldDirection(handAt); handAt.setY(0); if (handAt.lengthSq() < 1e-4) handAt.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0); handAt.normalize(); if (low) handAt.multiplyScalar(0.78).setY(-0.62); menu.group.position.copy(camera.position).addScaledVector(handAt, 1.2); if (!low) menu.group.position.y -= 0.12; menu.group.lookAt(camera.position); menu.buttons.forEach(b => (b.userData.key = '')); drawMenu(); }
+  const menu = createMenu({ parent: scene, pages: PAGES, title: () => fleetV(now().vid)?.name || now().vid, sound, onPin: () => { hs.lowMenu = false; } });
+  const tuck = () => { if (!menu.pinned) menu.close(); };   // for buttons after which one looks at something else
+  /** `low`: opened by looking down; it then closes when one looks up again. */
+  function showMenu(on2, low) { hs.lowMenu = !!(on2 && low); hs.upT = 0; if (!on2) return menu.close(); const b = hs.target?.bay; if (b?.fleet) S.focus = bays.indexOf(b); menu.open(low ? { up: -0.56 } : {}); }
   /** Moves the two images together or apart by a share of the screen width, and remembers it. */
-  function fit(by) { if (!hs.stereo) return; const c = hs.stereo.cfg, W = renderer.domElement.clientWidth; c.sep = THREE.MathUtils.clamp(hs.stereo.layout().sep + by * W, W * 0.3, W * 0.62); hs.cfg = { sep: c.sep, fov: c.fov }; localStorage.setItem(HS_KEY, JSON.stringify(hs.cfg)); }
+  function fit(by) { if (!hs.stereo) return; const c = hs.stereo.cfg, W = renderer.domElement.clientWidth; c.sep = THREE.MathUtils.clamp(hs.stereo.layout().sep + by * W, W * 0.3, W * 0.62); hs.cfg = { sep: c.sep, fov: c.fov }; saveLenses(hs.cfg); }
   function setScenario(s) {
     if (life.driver) life.stepOut(); life.leave(); if (held) release(true); S.scenario = s; root.querySelectorAll('[data-scn] button').forEach(b => b.classList.toggle('on', b.dataset.s === s));
     if (s === 'drill') startDrill(); else { bays.forEach(b => b.model.setPack(false)); S.drill = null; jobCard(); renderPanel(); refreshBoards(); } renderActs();
@@ -441,7 +436,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   // ---------- getting about ----------
   /** Turns the view towards a point. */
   function face(tx, tz) { const want = Math.atan2(-(tx - camera.position.x), -(tz - camera.position.z)); if (S.mode === 'cardboard' && orientQuat(oq)) yawOffset.v = want - new THREE.Euler().setFromQuaternion(oq, 'YXZ').y; else { yaw = want; pitch = 0.02; } }
-  function jump(x, z, tx, tz) { life.leave(); if (life.driver) life.stepOut(); if (held) release(true); life.drop(); S.perch = false; if (menu.group.visible) pinMenu(false); camera.position.set(x, groundY(x, z) + EYE, z); face(tx, tz); renderActs(); }
+  function jump(x, z, tx, tz) { life.leave(); if (life.driver) life.stepOut(); if (held) release(true); life.drop(); S.perch = false; tuck(); camera.position.set(x, groundY(x, z) + EYE, z); face(tx, tz); renderActs(); }
   function walkTo(i) { S.focus = i; const b = bays[i], c = Math.cos(b.a), s = -Math.sin(b.a); jump(b.x + c * 8.4 - s * 1.6, b.z + s * 8.4 + c * 1.6, b.x, b.z); }
 
   const onFs = () => { if (hs.on && !document.fullscreenElement && hs.wasFull) { if (quick) hs.wantFull = true; else launch(); } };   // the remote's "back" button must not throw the visitor out
@@ -449,12 +444,12 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   addEventListener('popstate', onPop); document.addEventListener('fullscreenchange', onFs);
 
   // ---------- /vr: no chooser and no set-up. One tap makes it full screen. ----------
-  const REMOTE_HELP = `<p>Move the stick: the line above must say <b>Stick works</b>. If only the buttons arrive, switch the remote to its cursor mode (hold <b>@</b> and press <b>A</b>, <b>B</b>, <b>C</b> or <b>D</b> until a cursor shows). In VR the cursor disappears and the stick walks. In any mode, holding the trigger also walks.</p>`;
+  const REMOTE_HELP = `<details><summary>Help</summary><p><b>Remote.</b> Stick: walk. Trigger: use what the dot is on. Back button, or looking down: menu.</p>${MENU_HELP}<p><b>The stick does nothing?</b> Move it now: the line above must say <b>Stick works</b>. If only the buttons arrive, switch the remote to its cursor mode (hold <b>@</b> and press <b>A</b>, <b>B</b>, <b>C</b> or <b>D</b> until a cursor shows). In any mode, holding the trigger also walks.</p><p><b>No remote?</b> Tap the screen to click, hold to walk.</p></details>`;
   function listen() { remote.enable(true); showRemote(); clearInterval(hs.listen); hs.listen = setInterval(() => { if (!hs.live) remote.poll(); else clearInterval(hs.listen); }, 60); }
   /** Prepares every material now, while the phone is being put in the headset, so the first steps are smooth. */
   function warm() {
-    const off = []; scene.traverse(o => { if (!o.visible && o !== menu.group && !o.isLight) { off.push(o); o.visible = true; } });
-    try { renderer.compile(scene, camera); } finally { off.forEach(o => (o.visible = false)); }
+    const off = []; scene.traverse(o => { if (!o.visible && !o.isLight) { off.push(o); o.visible = true; } });
+    menu.warm(renderer); try { renderer.compile(scene, camera); } finally { off.forEach(o => (o.visible = false)); }
   }
   function goLive() {
     remote.learning = false; face(now().x, now().z); hs.live = true; tell('WELCOME TO THE BASE', 'Stick: walk. Trigger: use what you look at. Look down: menu.', 8);
@@ -471,11 +466,11 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
       if (!orient) setTimeout(() => { if (!orient) toast({ title: 'No motion sensor', body: 'Open the https address of the laptop in Chrome on the phone.', level: 'warning', timeout: 9000 }); }, 1500);
     };
   }
-  function quickPause() { hs.live = false; hs.wasFull = false; pinMenu(false); sound.silence(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); quickHint(); }
+  function quickPause() { hs.live = false; hs.wasFull = false; menu.hide(); sound.silence(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); quickHint(); }
   function stereoOn() {
     let kept = {}; try { kept = JSON.parse(localStorage.getItem('ratha.picture')) || {}; } catch { /* first time */ }   // start one step better than what this phone managed last time
     hs.stereo = createHeadsetRenderer(renderer, base); Object.assign(hs.stereo.cfg, hs.cfg); base.setQuality(Math.max(0, (kept.q || 0) - (kept.res < 1 ? 0 : 1))); hs.res = Math.min(1, (kept.res || 1) + 0.13); hs.raised = false; hs.slow = hs.fast = 0;
-    stage.setRender((sc, cam) => hs.stereo.render(sc, cam));
+    stage.setRender((sc, cam) => { hs.stereo.render(sc, cam); live.set(hs.live); if (live.due(hs.dt)) { const e = hs.stereo.eyeBox(); live.canvas(e.x, e.y, e.w, e.h); } });
     root.classList.add('hs-mode'); hs.on = true; hs.live = false; hs.centered = false; fitPicture();
   }
   function quickStart() { S.mode = 'cardboard'; addEventListener('deviceorientation', onOrient); stereoOn(); root.classList.add('hs-on'); face(now().x, now().z); quickHint(); }
@@ -502,7 +497,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     const sep = $('[data-sep]', box), fov = $('[data-fov]', box), cfg = hs.stereo.cfg;
     const place = () => { const w = W(), s = hs.stereo.layout().sep; $('[data-l]', box).style.left = `${w / 2 - s / 2}px`; $('[data-r]', box).style.left = `${w / 2 + s / 2}px`; };
     const sync = () => { const w = W(); sep.min = Math.round(w * 0.3); sep.max = Math.round(w * 0.62); sep.value = cfg.sep ?? defaultSep(w); fov.value = cfg.fov; place(); };
-    const save = () => { hs.cfg = { sep: cfg.sep, fov: cfg.fov }; localStorage.setItem(HS_KEY, JSON.stringify(hs.cfg)); place(); };
+    const save = () => { hs.cfg = { sep: cfg.sep, fov: cfg.fov }; saveLenses(hs.cfg); place(); };
     sep.oninput = () => { cfg.sep = +sep.value; save(); }; fov.oninput = () => { cfg.fov = +fov.value; save(); };
     addEventListener('resize', sync); hs.unsync = () => removeEventListener('resize', sync); sync();
     $('[data-hsx]', box).onclick = () => launch();
@@ -511,9 +506,9 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
       hs.countT = setInterval(() => { n -= 1; cnt.textContent = n; if (n > 0) return; clearInterval(hs.countT); hs.unsync?.(); box.innerHTML = ''; root.classList.add('hs-on'); goLive(); }, 1000);
     };
   }
-  function hsStop() {
+  function hsStop() { live.set(false);
     if (!hs.on) return; clearInterval(hs.countT); clearInterval(hs.listen); remote.enable(false); if (held) release(true); if (life.driver) life.stepOut(); aim.p.mesh.visible = cap.mesh.visible = bar.mesh.visible = false; hs.unsync?.();
-    hs.on = hs.live = false; hs.down = 0; root.classList.remove('hs-on', 'hs-mode'); menu.group.visible = false; hs.lock?.release?.().catch(() => {}); hs.lock = null;
+    hs.on = hs.live = hs.taken = false; hs.down = 0; root.classList.remove('hs-on', 'hs-mode'); menu.hide(); hs.lock?.release?.().catch(() => {}); hs.lock = null;
     try { screen.orientation?.unlock?.(); } catch { /* ignore */ }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     removeEventListener('deviceorientation', onOrient); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); stage.setRender(drawPlain); base.setQuality(0); stage.resize(); gaze.visible = false;
@@ -559,7 +554,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   async function launch() {
     if (xrSession) { await xrSession.end().catch(() => {}); }
     if (document.pointerLockElement) document.exitPointerLock();
-    hsStop(); if (life.driver) life.stepOut(); life.leave(); sound.silence(); S.mode = null; gaze.visible = cap.mesh.visible = bar.mesh.visible = aim.p.mesh.visible = menu.group.visible = false; camera.position.set(0, EYE, 6); yaw = 0; pitch = 0.05; camera.rotation.set(pitch, yaw, 0);
+    hsStop(); if (life.driver) life.stepOut(); life.leave(); sound.silence(); capT = 0; S.mode = null; keys.clear(); gaze.visible = cap.mesh.visible = bar.mesh.visible = aim.p.mesh.visible = false; menu.hide(); camera.position.set(0, EYE, 6); yaw = 0; pitch = 0.05; camera.rotation.set(pitch, yaw, 0);
     $('[data-modetag]', page).classList.add('hidden'); $('[data-help]', page).textContent = ''; renderActs();
     let vrOK = false; try { vrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch { /* none */ }
     const gyro = 'DeviceOrientationEvent' in window && isPhone();
@@ -588,10 +583,10 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     { phrases: ['new job', 'start drill'], label: 'start drill', run: () => setScenario('drill') },
     { phrases: ['recenter', 're-center'], label: 'recenter', run: () => face(now().x, now().z) },
   ]);
-  if (query.debug) window.rathaVR = { THREE, S, hs, bays, camera, base, life, fx, remote, renderer, scene, info, menu, done, take, release, activate, back, enter, jump, walkTo, pinMenu, pickAt, yawOffset, goLive, tell, look: (y, p = 0) => { yaw = y; pitch = p; } };
+  if (query.debug) window.rathaVR = { THREE, S, hs, live, bays, camera, base, life, fx, remote, renderer, scene, info, cap, menu, done, take, release, activate, back, enter, jump, walkTo, showMenu, pickAt, yawOffset, goLive, tell, look: (y, p = 0) => { yaw = y; pitch = p; } };
   stage.setRender(drawPlain); refreshBoards(); if (quick) quickStart(); else launch();
   return () => {
-    offF(); offA(); offV(); xrSession?.end().catch(() => {}); hsStop(); sound.silence(); remote.dispose(); base.dispose(); removeEventListener('resize', fitPicture); visualViewport?.removeEventListener('resize', fitPicture); removeEventListener('popstate', onPop); document.removeEventListener('fullscreenchange', onFs);
+    offF(); offA(); offV(); xrSession?.end().catch(() => {}); hsStop(); sound.silence(); remote.dispose(); live.dispose(); menu.dispose(); base.dispose(); removeEventListener('resize', fitPicture); visualViewport?.removeEventListener('resize', fitPicture); removeEventListener('popstate', onPop); document.removeEventListener('fullscreenchange', onFs);
     removeEventListener('pointerup', onUp); removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('deviceorientation', onOrient); document.removeEventListener('mousemove', onMouse); document.removeEventListener('pointerlockchange', onLock);
     if (document.pointerLockElement) document.exitPointerLock(); stage.dispose();
   };

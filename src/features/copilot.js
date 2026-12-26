@@ -3,6 +3,7 @@
 // server has Claude credentials the retrieved passages are sent to /api/copilot instead.
 import { el, icon, esc, $ } from '../core/dom.js';
 import { state } from '../core/state.js';
+import { isSmall } from '../core/phone.js';
 import { api } from '../core/net.js';
 import { go } from '../core/router.js';
 import { modal } from '../core/ui.js';
@@ -54,6 +55,7 @@ function ensure() {
     if (g) { go(g.dataset.go); close(); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && drawer.classList.contains('open')) close(); });
+  addEventListener('hashchange', () => { if (isSmall()) close(); });   // on a phone it covers the page, and Back leaves it
   addMsg('ai', `<p style="margin:0">Ask about any procedure, symptom, sensor limit or vehicle in the fleet. Answers are grounded in the technical manual and cite their sources.</p>`);
 }
 

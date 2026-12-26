@@ -13,8 +13,8 @@ export async function mount(page) {
 
   page.innerHTML = `
   <div class="grid g3" style="gap:16px">
-    <section class="plate"><div class="plate-h"><h3>${icon('radio-tower', 'sm')}Connected devices</h3><span class="fig" data-devn></span></div><div class="plate-b flush" data-devs style="max-height:320px;overflow:auto"></div></section>
-    <section class="plate"><div class="plate-h"><h3>${icon('cast', 'sm')}Cast to AR</h3><span class="fig">LAPTOP → PHONE</span></div><div class="plate-b col" style="gap:8px">
+    <section class="plate" data-open><div class="plate-h"><h3>${icon('radio-tower', 'sm')}Connected devices</h3><span class="fig" data-devn></span></div><div class="plate-b flush" data-devs style="max-height:320px;overflow:auto"></div></section>
+    <section class="plate" data-open><div class="plate-h"><h3>${icon('cast', 'sm')}Cast to AR</h3><span class="fig">LAPTOP → PHONE</span></div><div class="plate-b col" style="gap:8px">
       <select class="input" data-cveh><option value="">Training model (no vehicle)</option>${FLEET.map(v => `<option value="${v.id}">${esc(v.name)} · ${VEHICLE_TYPES[v.type].name}</option>`).join('')}</select>
       <select class="input" data-ccomp><option value="">— component —</option>${COMPONENTS.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
       <select class="input" data-cproc><option value="">— or a procedure —</option>${PROCEDURES.map(p => `<option value="${p.id}">${p.id} · ${esc(p.title)}</option>`).join('')}</select>
@@ -23,15 +23,15 @@ export async function mount(page) {
     </div></section>
     <section class="plate"><div class="plate-h"><h3>${icon('megaphone', 'sm')}Broadcast</h3></div><div class="plate-b col" style="gap:8px">
       <textarea class="input" rows="3" data-msg placeholder="e.g. All teams: MULE-07 reports overheating. Begin diagnostics."></textarea>
-      <div class="row" style="gap:6px"><div class="seg" data-lvl><button data-l="info" class="on">Info</button><button data-l="caution">Caution</button><button data-l="warning">Warning</button></div><span class="sp"></span><button class="btn primary" data-send>${icon('send', 'sm')}Send</button></div>
+      <div class="row wrap" style="gap:6px"><div class="seg" data-lvl><button data-l="info" class="on">Info</button><button data-l="caution">Caution</button><button data-l="warning">Warning</button></div><span class="sp"></span><button class="btn primary" data-send>${icon('send', 'sm')}Send</button></div>
       <hr class="rule"><div class="fig-cap">Simulation</div>
       <div class="row wrap" style="gap:6px"><div class="seg" data-speed>${[0, 0.02, 1, 4, 16, 32].map(s => `<button data-s="${s}">${s === 0.02 ? 'Demo' : s ? s + '×' : 'Pause'}</button>`).join('')}</div><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" data-rand> Random faults</label></div>
     </div></section>
   </div>
 
   <div class="shead" style="margin-top:22px"><span class="n">§10.2</span><h2>Scenario control · ground truth vs AI</h2><span class="rule"></span><span class="mono dim" style="font-size:12px" data-agree></span></div>
-  <div class="grid" style="grid-template-columns:minmax(0,1fr) 340px;gap:16px" data-g1>
-    <section class="plate"><div class="plate-b flush" style="overflow:auto"><table class="tbl" data-truth></table></div></section>
+  <div class="grid one" style="grid-template-columns:minmax(0,1fr) 340px;gap:16px">
+    <section class="plate"><div class="plate-h only-phone"><h3>What is wrong and what the AI says</h3></div><div class="plate-b flush" style="overflow:auto"><table class="tbl" data-truth></table></div></section>
     <section class="plate"><div class="plate-h"><h3>${icon('syringe', 'sm')}Inject fault</h3><span class="fig">INSTRUCTOR ONLY</span></div><div class="plate-b col" style="gap:8px">
       <select class="input" data-iveh>${FLEET.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>
       <select class="input" data-ifault>${FAULTS.filter(f => f.id !== 'NOM').map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select>
@@ -47,7 +47,6 @@ export async function mount(page) {
     <section class="plate"><div class="plate-h"><h3>${icon('table', 'sm')}Results</h3><span class="tools"><button class="btn sm" data-csv>${icon('download', 'sm')}CSV</button></span></div><div class="plate-b flush" data-res style="max-height:360px;overflow:auto"></div></section>
   </div>
   <section class="plate" style="margin-top:16px"><div class="plate-h"><h3>${icon('camera', 'sm')}Field defect log</h3><span class="fig">FROM AR INSPECTION CAMERA</span></div><div class="plate-b"><div class="defects" data-defects></div></div></section>`;
-  if (innerWidth < 1100) $('[data-g1]', page).style.gridTemplateColumns = 'minmax(0,1fr)';
 
   // ---------- devices ----------
   function renderDevices() {

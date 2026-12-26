@@ -5,6 +5,7 @@ export const state = {
   fleet: null,
   alerts: [],
   presence: [],
+  views: [],
   info: null,
   me: JSON.parse(localStorage.getItem('ratha.me') || 'null'),
   connected: false,

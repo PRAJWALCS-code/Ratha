@@ -4,6 +4,8 @@ import { state, on } from '../core/state.js';
 import { api } from '../core/net.js';
 import { go } from '../core/router.js';
 import { toast, modal } from '../core/ui.js';
+import { isSmall, say, statusName } from '../core/phone.js';
+import { more } from '../core/fold.js';
 import { gaugeSVG } from '../ui/charts.js';
 import { VEHICLE_TYPES, FAULT_BY_ID, SIM } from '../../shared/catalog.js';
 import { PROC_BY_ID } from '../../shared/procedures.js';
@@ -11,27 +13,25 @@ import { PROC_BY_ID } from '../../shared/procedures.js';
 const BAYS = 3, HORIZON = 72;
 
 export async function mount(page) {
-  let view = innerWidth < 760 ? 'cards' : 'table';
+  let view = isSmall() ? 'cards' : 'table';
   let wos = [];
   page.innerHTML = `
-  <div class="row wrap" style="margin-bottom:14px">
+  ${more('View and simulation speed', `<div class="row wrap" style="margin-bottom:14px">
     <div class="seg" data-view><button data-v="table">${icon('table-2', 'sm')}Table</button><button data-v="cards">${icon('layout-grid', 'sm')}Cards</button></div>
     <span class="sp"></span>
     <span class="fig-cap">Sim speed</span>
     <div class="seg" data-speed>${[0, 0.02, 1, 4, 16, 32].map(s => `<button data-s="${s}">${s === 0.02 ? 'Demo' : s ? s + '×' : icon('pause', 'sm')}</button>`).join('')}</div>
     <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" data-rand> Random faults</label>
-  </div>
-  <div class="grid" style="grid-template-columns:220px repeat(3,minmax(0,1fr));" data-kpis></div>
-  <div class="grid" style="grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);margin-top:16px" data-main>
-    <section class="plate"><div class="plate-h"><h3>${icon('truck', 'sm')}Vehicle status board</h3><span class="fig">FIG 3 · AI ASSESSMENT · 12-H WINDOW</span></div><div class="plate-b flush" data-board style="overflow:auto"></div></section>
+  </div>`, 'margin-bottom:12px')}
+  <div class="grid" style="${isSmall() ? '' : 'grid-template-columns:220px repeat(3,minmax(0,1fr))'}" data-kpis></div>
+  <div class="grid one" style="grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);margin-top:16px">
+    <section class="plate" data-open><div class="plate-h"><h3>${icon('truck', 'sm')}${say('Vehicle status board', 'All vehicles')}</h3><span class="fig">FIG 3 · AI ASSESSMENT · 12-H WINDOW</span></div><div class="plate-b flush" data-board style="overflow:auto"></div></section>
     <section class="plate"><div class="plate-h"><h3>${icon('siren', 'sm')}Alert log</h3><span class="tools"><button class="btn sm ghost" data-clear>${icon('filter', 'sm')}<span data-flt>All</span></button></span></div><div class="plate-b feed" style="max-height:560px" data-feed></div></section>
   </div>
   <div class="grid g2" style="margin-top:16px">
     <section class="plate"><div class="plate-h"><h3>${icon('calendar-range', 'sm')}Maintenance bay schedule</h3><span class="fig">EDF · DEADLINE = RUL 5th pct.</span></div><div class="plate-b" data-gantt></div></section>
     <section class="plate"><div class="plate-h"><h3>${icon('clipboard-list', 'sm')}Work orders</h3><span class="tools"><button class="btn sm" data-auto>${icon('wand-sparkles', 'sm')}Auto-generate</button><button class="btn sm ghost icon" data-print title="Print">${icon('printer', 'sm')}</button></span></div><div class="plate-b" data-wos style="max-height:420px;overflow:auto"></div></section>
   </div>`;
-  if (innerWidth < 1100) $('[data-main]', page).style.gridTemplateColumns = 'minmax(0,1fr)';
-  if (innerWidth < 760) $('[data-kpis]', page).style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1fr)';
 
   const setSeg = () => {
     $('[data-view]', page).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
@@ -48,10 +48,10 @@ export async function mount(page) {
     const meanHi = f.vehicles.reduce((a, v) => a + v.hi, 0) / f.vehicles.length;
     const pred = f.vehicles.filter(v => v.faulty);
     $('[data-kpis]', page).innerHTML = `
-      <div class="plate" style="display:grid;place-items:center;padding:8px 0 4px">${gaugeSVG(f.readiness, { size: 170, label: 'READINESS %', sub: `${f.counts.FMC} FMC · ${f.counts.PMC} PMC · ${f.counts.NMC} NMC` })}</div>
-      <div class="plate kpi"><span class="lab">${icon('heart-pulse', 'sm')}Mean health index</span><span class="val">${Math.round(meanHi * 100)}<small>%</small></span><span class="sub">min over 9 components per vehicle</span></div>
-      <div class="plate kpi"><span class="lab">${icon('brain', 'sm')}Developing faults</span><span class="val">${pred.length}</span><span class="sub">${pred.map(v => `${v.id}:${v.top}`).join(' · ') || 'none predicted'}</span></div>
-      <div class="plate kpi"><span class="lab">${icon('clipboard-list', 'sm')}Open work orders</span><span class="val">${wo}</span><span class="sub">sim +${f.simHours.toFixed(0)} h · ${f.speed}× speed</span></div>`;
+      ${isSmall() ? `<div class="plate kpi"><span class="lab">${icon('shield-check', 'sm')}Ready</span><span class="val">${Math.round(f.readiness * 100)}<small>%</small></span><span class="sub">${f.counts.FMC} ready · ${f.counts.PMC} limited · ${f.counts.NMC} out</span></div>` : `<div class="plate" style="display:grid;place-items:center;padding:8px 0 4px">${gaugeSVG(f.readiness, { size: 170, label: 'READINESS %', sub: `${f.counts.FMC} FMC · ${f.counts.PMC} PMC · ${f.counts.NMC} NMC` })}</div>`}
+      <div class="plate kpi"><span class="lab">${icon('heart-pulse', 'sm')}${say('Mean health index', 'Average health')}</span><span class="val">${Math.round(meanHi * 100)}<small>%</small></span><span class="sub">${say('min over 9 components per vehicle', 'weakest part of each vehicle')}</span></div>
+      <div class="plate kpi"><span class="lab">${icon('brain', 'sm')}Developing faults</span><span class="val">${pred.length}</span><span class="sub">${say(pred.map(v => `${v.id}:${v.top}`).join(' · '), pred.length ? 'found by the AI' : '') || 'none predicted'}</span></div>
+      <div class="plate kpi"><span class="lab">${icon('clipboard-list', 'sm')}Open work orders</span><span class="val">${wo}</span><span class="sub">${say(`sim +${f.simHours.toFixed(0)} h · ${f.speed}× speed`, 'waiting for the workshop')}</span></div>`;
   }
 
   // ---- board ----
@@ -76,7 +76,7 @@ export async function mount(page) {
           <td class="nowrap"><button class="btn icon sm ghost" data-act="twin" title="Digital twin">${icon('box', 'sm')}</button><button class="btn icon sm ghost" data-act="dx" title="Diagnose">${icon('stethoscope', 'sm')}</button><button class="btn icon sm ghost" data-act="wo" title="Create work order" ${v.faulty || v.failed ? '' : 'disabled'}>${icon('clipboard-plus', 'sm')}</button></td>
         </tr>`).join('')}</tbody></table>`;
     } else {
-      b.innerHTML = vs.map(v => `<div class="vcard" data-id="${v.id}"><span class="dot ${v.status}" style="margin-top:6px"></span><div><div class="vname">${esc(v.name)} <span class="tag ${v.status.toLowerCase()}" style="margin-left:6px">${v.status}</span></div><div class="vsub">${v.hull} · ${VEHICLE_TYPES[v.type].name}</div><div style="margin-top:6px">${pred(v)}</div></div><div style="width:150px">${rulBar(v.rul)}<div class="meter" style="margin-top:6px"><i style="width:${v.hi * 100}%;background:${healthColor(v.hi)}"></i></div></div></div>`).join('');
+      b.innerHTML = vs.map(v => `<div class="vcard" data-id="${v.id}"><span class="dot ${v.status}" style="margin-top:6px"></span><div><div class="vname">${esc(v.name)} <span class="tag ${v.status.toLowerCase()}" style="margin-left:6px">${statusName(v.status)}</span></div><div class="vsub">${v.hull} · ${VEHICLE_TYPES[v.type].name}</div><div style="margin-top:6px">${pred(v)}</div></div><div class="life">${rulBar(v.rul)}<div class="meter" style="margin-top:6px"><i style="width:${v.hi * 100}%;background:${healthColor(v.hi)}"></i></div></div></div>`).join('');
     }
   }
   $('[data-board]', page).onclick = e => {

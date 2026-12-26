@@ -2,6 +2,7 @@
 // Serves the built web app from dist/ and is the server behind the Unity client.
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Ratha.Core;
 using Ratha.Server;
@@ -48,9 +49,10 @@ app.Use(async (ctx, next) =>
 });
 
 // ---------- static files ----------
+var kinds = new FileExtensionContentTypeProvider(); kinds.Mappings[".task"] = "application/octet-stream";   // the hand model, if there is a copy in public/models
 void Serve(string url, string dir)
 {
-    if (Directory.Exists(dir)) app.UseStaticFiles(new StaticFileOptions { RequestPath = url, FileProvider = new PhysicalFileProvider(dir) });
+    if (Directory.Exists(dir)) app.UseStaticFiles(new StaticFileOptions { RequestPath = url, FileProvider = new PhysicalFileProvider(dir), ContentTypeProvider = kinds });
 }
 Serve("/defects", defectDir);
 Serve("/models", Path.Combine(root, "public", "models"));
@@ -226,6 +228,9 @@ app.Map("/api/{**rest}", () => Results.NotFound(new { error = "unknown endpoint"
 app.Map("/ws", async (HttpContext ctx) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = StatusCodes.Status400BadRequest; return; }
+    // Browsers say which page opens a connection. Only our own pages may: another website could otherwise watch the live view of a headset.
+    var origin = ctx.Request.Headers.Origin.ToString();
+    if (origin != "" && !(Uri.TryCreate(origin, UriKind.Absolute, out var from) && from.Authority == ctx.Request.Host.Value)) { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return; }
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, app.Lifetime.ApplicationStopping);
     await hub.Serve(ws, id => { lock (gate) return new { type = "welcome", id, fleet = fleet.Snapshot(), alerts = fleet.Alerts.Take(20).ToArray() }; }, stop.Token);

@@ -2,12 +2,17 @@
 // Each eye's image is centred under its lens: `sep` is the distance between the two image centres
 // in CSS pixels. Headsets differ, so the user sets it once with a slider (saved on the phone).
 import * as THREE from 'three';
+import { pageZoom } from '../core/phone.js';
 
-// Chrome's "Desktop site" squeezes a 980 px wide page onto the phone; this is how much smaller a CSS pixel is then (1 = not at all)
-const squeeze = () => Math.min(1, visualViewport?.scale || 1);
+// Chrome's "Desktop site" squeezes a 980 px wide page onto the phone, and src/core/phone.js draws it larger again; this is how much smaller a CSS pixel is after both (1 = not at all)
+const squeeze = () => Math.min(1, visualViewport?.scale || 1) * pageZoom();
 /** The pixel ratio that fills the real screen, pixel for pixel. Beyond 2560 pixels a phone lens shows no difference. */
 export const sharpRatio = canvas => Math.min(devicePixelRatio * squeeze(), 2560 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
 
+/** What the wearer has set for the lenses. The spacing is in CSS pixels, which were smaller before version 2 on small phones with Chrome's "Desktop site": there it starts again. */
+const KEY = 'ratha.headset';
+export function readLenses() { let p = {}; try { p = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* first time */ } if (p.v !== 2 && Math.max(screen.width, screen.height) < 853) delete p.sep; return p; }
+export function saveLenses({ sep, fov }) { try { localStorage.setItem(KEY, JSON.stringify({ sep, fov, v: 2 })); } catch { /* full: it still works until the page is left */ } }
 // 63 mm (average lens spacing) at the 160 dpi CSS-pixel density of Android phones
 export const defaultSep = (W, k = squeeze()) => Math.round(Math.min(W / 2, 63 / 0.1588 / k));
 
@@ -33,6 +38,9 @@ export function createHeadsetRenderer(renderer, effects = null) {
     const sep = THREE.MathUtils.clamp(cfg.sep ?? defaultSep(W), W * 0.25, W * 0.75);
     return { W, H, sep, vw: Math.min(sep, W - sep) };   // viewports never overlap or leave the screen
   }
+
+  /** Where the left eye's picture lies on the canvas, in real pixels. */
+  function eyeBox() { const { W, H, sep, vw } = layout(), r = renderer.getPixelRatio(); return { x: (W / 2 - sep / 2 - vw / 2) * r, y: 0, w: vw * r, h: H * r }; }
 
   function render(scene, camera) {
     const { W, H, sep, vw } = layout();
@@ -60,5 +68,5 @@ export function createHeadsetRenderer(renderer, effects = null) {
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
   }
 
-  return { render, cfg, layout };
+  return { render, cfg, layout, eyeBox };
 }

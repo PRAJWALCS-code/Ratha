@@ -19,21 +19,20 @@ export async function mount(page) {
 
   function briefing() {
     page.innerHTML = `
-    <div class="grid" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px" data-g>
+    <div class="grid one" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px">
       <section class="plate dark"><div class="plate-b" style="padding:28px">
         <div class="hero-kicker">Collective drill · TC 9-RATHA</div>
-        <div class="vname" style="font-size:44px;color:#EFE8D2;margin:10px 0 6px">Fault-Finding Drill</div>
+        <div class="vname" style="font-size:clamp(28px,calc(4 * var(--vw)),44px);color:#EFE8D2;margin:10px 0 6px">Fault-Finding Drill</div>
         <p style="color:#B9B79A;max-width:58ch;margin:0">A vehicle arrives with a crew complaint. One hidden fault is the cause. Question the crew and run workshop tests — every test costs technician time. Declare your diagnosis when you are sure. You are scored on correctness and on how close your time is to the <b style="color:#EFE8D2">AI-optimal troubleshooting path</b> (greedy expected-information-gain planner).</p>
         <div class="row wrap" style="margin-top:22px;gap:10px">${Object.entries(LEVELS).map(([k, l]) => `<button class="btn ${k === level ? 'accent' : 'ghost'}" style="${k === level ? '' : 'color:#E6DEC6;border-color:rgba(230,222,198,.3)'}" data-l="${k}">${l.name}</button>`).join('')}</div>
         <div class="mono" style="color:#A6A488;font-size:12px;margin-top:8px">${LEVELS[level].desc}</div>
         <button class="btn accent lg" style="margin-top:22px" data-start>${icon('play')}Start drill</button>
       </div></section>
-      <section class="plate"><div class="plate-h"><h3>${icon('scale', 'sm')}Scoring</h3></div><div class="plate-b">
+      <section class="plate" data-open="no"><div class="plate-h"><h3>${icon('scale', 'sm')}Scoring</h3></div><div class="plate-b">
         <dl class="kv"><dt>Correct</dt><dd>Up to <b>1000</b> points × time efficiency (AI-optimal minutes ÷ your minutes)</dd><dt>Wrong</dt><dd>0 points — the vehicle goes back out with the fault</dd><dt>Crew question</dt><dd>1 minute each</dd><dt>Workshop test</dt><dd>5–45 minutes (book time)</dd><dt>AI advisor</dt><dd>−25% of points once opened (Technician)</dd></dl>
         <div class="callout note"><div class="ct">${icon('info', 'sm')}Note</div><p>Test results are drawn from the same likelihood model as the diagnosis engine, so a test can occasionally miss (false negative) — just like in the workshop.</p></div>
       </div></section>
     </div>`;
-    if (innerWidth < 900) $('[data-g]', page).style.gridTemplateColumns = 'minmax(0,1fr)';
     page.onclick = e => { const b = e.target.closest('[data-l]'); if (b) { level = b.dataset.l; briefing(); } if (e.target.closest('[data-start]')) start(); };
   }
 
@@ -56,22 +55,21 @@ export async function mount(page) {
   function play() {
     const d = dxNow(), lv = LEVELS[level];
     page.innerHTML = `
-    <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px" data-g>
+    <div class="grid one" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px">
       <div class="col" style="gap:16px">
         <div class="ticket"><div class="fig-cap">${esc(g.veh.name)} · ${esc(VEHICLE_TYPES[g.veh.type].name)} · hull ${g.veh.hull}</div>
           <div class="complaint">“${g.reported.map(id => SYMPTOM_BY_ID[id].label).join('. ')}.”</div>
           <div class="row wrap" style="gap:18px;margin-top:6px"><div><div class="fig-cap">Technician time</div><div class="clockbig">${g.minutes}<small style="font-size:18px" class="dim"> min</small></div></div><div><div class="fig-cap">Evidence</div><div class="clockbig">${Object.keys(g.answers).length}</div></div><span class="sp"></span>
             <div class="col" style="gap:6px;min-width:240px"><select class="input" data-decl><option value="">Declare diagnosis…</option>${DX_FAULTS.map(f => `<option value="${f}">${esc(FAULT_BY_ID[f].name)}</option>`).join('')}</select><button class="btn accent" data-submit>${icon('flag', 'sm')}Submit diagnosis</button></div></div></div>
-        <section class="plate"><div class="plate-h"><h3>${icon('flask-conical', 'sm')}Workshop tests</h3><span class="fig">CLICK TO RUN · COSTS BOOK TIME</span></div><div class="plate-b grid g2" style="gap:8px">${TESTS.map(t => { const done = t.id in g.answers; return `<button class="test-card" style="text-align:left;cursor:${done ? 'default' : 'pointer'};${done ? `border-color:${g.answers[t.id] ? 'var(--red)' : 'var(--ok)'}` : ''}" data-t="${t.id}" ${done ? 'disabled' : ''}><h5 style="font-size:14px">${esc(t.name)}</h5><div class="meta"><span>${icon('timer', 'sm')} ${t.mins} min</span>${done ? `<b style="color:${g.answers[t.id] ? 'var(--red)' : 'var(--ok)'}">${esc(g.answers[t.id] ? t.pos : t.neg)}</b>` : `<span>${esc(t.tool)}</span>`}</div></button>`; }).join('')}</div></section>
+        <section class="plate" data-open><div class="plate-h"><h3>${icon('flask-conical', 'sm')}Workshop tests</h3><span class="fig">CLICK TO RUN · COSTS BOOK TIME</span></div><div class="plate-b grid g2" style="gap:8px">${TESTS.map(t => { const done = t.id in g.answers; return `<button class="test-card" style="text-align:left;cursor:${done ? 'default' : 'pointer'};${done ? `border-color:${g.answers[t.id] ? 'var(--red)' : 'var(--ok)'}` : ''}" data-t="${t.id}" ${done ? 'disabled' : ''}><h5 style="font-size:14px">${esc(t.name)}</h5><div class="meta"><span>${icon('timer', 'sm')} ${t.mins} min</span>${done ? `<b style="color:${g.answers[t.id] ? 'var(--red)' : 'var(--ok)'}">${esc(g.answers[t.id] ? t.pos : t.neg)}</b>` : `<span>${esc(t.tool)}</span>`}</div></button>`; }).join('')}</div></section>
       </div>
       <div class="col" style="gap:16px">
-        <section class="plate"><div class="plate-h"><h3>${icon('message-circle-question', 'sm')}Question the crew</h3><span class="fig">1 MIN EACH</span></div><div class="plate-b chips">${SYMPTOMS.map(s => { const v = g.answers[s.id]; return `<span class="chip ${v === true ? 'yes' : v === false ? 'no' : ''}" data-s="${s.id}" title="${v == null ? 'Ask' : v ? 'Crew: yes' : 'Crew: no'}">${icon(s.icon, 'sm')}${esc(s.label)}</span>`; }).join('')}</div></section>
+        <section class="plate" data-open><div class="plate-h"><h3>${icon('message-circle-question', 'sm')}Question the crew</h3><span class="fig">1 MIN EACH</span></div><div class="plate-b chips">${SYMPTOMS.map(s => { const v = g.answers[s.id]; return `<span class="chip ${v === true ? 'yes' : v === false ? 'no' : ''}" data-s="${s.id}" title="${v == null ? 'Ask' : v ? 'Crew: yes' : 'Crew: no'}">${icon(s.icon, 'sm')}${esc(s.label)}</span>`; }).join('')}</div></section>
         <section class="plate"><div class="plate-h"><h3>${icon('brain', 'sm')}AI advisor</h3><span class="tools">${lv.ai ? `<button class="btn sm ${g.aiUsed ? 'on' : ''}" data-ai>${g.aiUsed ? 'Visible' : 'Reveal'}${level === 'tech' && !g.aiUsed ? ' (−25%)' : ''}</button>` : '<span class="tag">disabled</span>'}</span></div>
           <div class="plate-b">${g.aiUsed ? `${d.ranked().slice(0, 4).map((r, i) => `<div class="post-row ${i === 0 ? 'top' : ''}"><span class="rk">${i + 1}</span><span>${esc(FAULT_BY_ID[r.id].name)}</span><span class="v">${(r.p * 100).toFixed(0)}%</span><span></span><div class="pb"><i style="width:${r.p * 100}%"></i></div></div>`).join('')}<div class="callout ai"><div class="ct">${icon('sparkles', 'sm')}Next best test</div><p>${esc(d.rankTests()[0]?.test.name || '—')}</p></div>` : `<p class="dim" style="margin:0;font-size:13px">${lv.ai ? 'Reveal the Bayesian posterior and the next-best test.' : 'Expert drills are unassisted.'}</p>`}</div></section>
         <section class="plate"><div class="plate-h"><h3>${icon('history', 'sm')}Log</h3></div><div class="plate-b trace">${g.log.slice().reverse().map(l => `<div><span class="${l.v ? 'pos' : 'neg'}">${l.v ? '＋' : '－'}</span><span class="grow">${esc(l.label)}</span><span class="dim">+${l.m}m</span></div>`).join('') || '<span class="dim">Nothing yet.</span>'}</div></section>
       </div>
     </div>`;
-    if (innerWidth < 1000) $('[data-g]', page).style.gridTemplateColumns = 'minmax(0,1fr)';
     page.onclick = e => {
       const t = e.target.closest('[data-t]');
       if (t && !(t.dataset.t in g.answers)) { const T = TEST_BY_ID[t.dataset.t], v = oracle(T.id, g.truth); g.answers[T.id] = v; g.minutes += T.mins; g.log.push({ label: `${T.name}: ${v ? T.pos : T.neg}`, v, m: T.mins }); return play(); }

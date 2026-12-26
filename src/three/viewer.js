@@ -5,6 +5,7 @@ import { createStage } from './stage.js';
 import { VehicleModel, PART_LABELS, COMP_NUM } from './vehicle.js';
 import { COMPONENTS, COMPONENT_BY_ID } from '../../shared/catalog.js';
 import { esc } from '../core/dom.js';
+import { pageZoom } from '../core/phone.js';
 
 export function createViewer(container, { type = 'APC', hullNo = '', callouts = true, autoRotate = false, onPick, onHover, stageOpts = {} } = {}) {
   const stage = createStage(container, stageOpts);
@@ -69,7 +70,7 @@ export function createViewer(container, { type = 'APC', hullNo = '', callouts = 
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
-    if (moved > 6) return;
+    if (moved > 6 * pageZoom()) return;
     const hit = stage.pick(e);
     onPick && onPick(hit ? { comp: hit.object.userData.comp, part: hit.object.userData.part, point: hit.point } : null);
   };

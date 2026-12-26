@@ -71,7 +71,7 @@ export async function mount(page) {
 
   page.innerHTML = `
   <div class="row wrap" style="margin-bottom:14px;gap:10px">
-    <div class="seg" data-src><button data-s="phone">${icon('smartphone', 'sm')}Phone accelerometer</button><button data-s="mic">${icon('mic', 'sm')}Microphone</button><button data-s="sim" class="on">${icon('cpu', 'sm')}Simulated engine</button></div>
+    <div class="seg" data-src><button data-s="phone">${icon('smartphone', 'sm')}Phone<span class="only-laptop"> accelerometer</span></button><button data-s="mic">${icon('mic', 'sm')}Microphone</button><button data-s="sim" class="on">${icon('cpu', 'sm')}Simulated<span class="only-laptop"> engine</span></button></div>
     <span class="mono dim" style="font-size:12px" data-srcinfo></span><span class="sp"></span>
     <button class="btn sm" data-pause>${icon('pause', 'sm')}Pause</button>
   </div>
@@ -83,13 +83,13 @@ export async function mount(page) {
         <div class="seg" data-fault style="margin-top:8px;flex-wrap:wrap">${SIM_FAULTS.map(f => `<button data-f="${f.id}" class="${f.id === simFault ? 'on' : ''}">${esc(f.label)}</button>`).join('')}</div>
       </div></section>
       <section class="plate"><div class="plate-h"><h3>${icon('activity', 'sm')}Time waveform</h3><span class="fig" data-wfcap></span></div><div class="plate-b"><canvas data-wave style="width:100%;height:110px;display:block"></canvas></div></section>
-      <section class="plate"><div class="plate-h"><h3>${icon('audio-waveform', 'sm')}Spectrum</h3><span class="tools"><span class="legend-inline"><span><i style="background:var(--s1)"></i>Live</span><span data-baseleg class="hidden"><i style="background:var(--s3)"></i>Baseline</span></span></span></div>
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('audio-waveform', 'sm')}Spectrum</h3><span class="tools"><span class="legend-inline"><span><i style="background:var(--s1)"></i>Live</span><span data-baseleg class="hidden"><i style="background:var(--s3)"></i>Baseline</span></span></span></div>
         <div class="plate-b" style="position:relative"><canvas data-spec style="width:100%;height:230px;display:block;cursor:crosshair"></canvas><div class="chart-tip hidden" data-tip></div></div></section>
       <section class="plate"><div class="plate-h"><h3>${icon('layers', 'sm')}Waterfall spectrogram</h3><span class="fig">TIME ↓ · FREQUENCY →</span></div><div class="plate-b"><canvas class="wf" data-wf></canvas><div class="row" style="justify-content:space-between;margin-top:4px"><span class="mono dim" style="font-size:10.5px">0 Hz</span><span class="legend-inline"><span><i style="background:linear-gradient(90deg,var(--paper-2),var(--s1))"></i>Amplitude (log)</span></span><span class="mono dim" style="font-size:10.5px" data-fmaxlab></span></div></div></section>
     </div>
     <div class="col" style="gap:16px">
       <section class="plate"><div class="plate-h"><h3>${icon('gauge', 'sm')}Condition indicators</h3></div><div class="plate-b"><dl class="kv" data-ind></dl></div></section>
-      <section class="plate"><div class="plate-h"><h3>${icon('brain', 'sm')}Novelty detector</h3><span class="fig">LEARNED BASELINE</span></div><div class="plate-b col" style="gap:10px">
+      <section class="plate" data-open><div class="plate-h"><h3>${icon('brain', 'sm')}Novelty detector</h3><span class="fig">LEARNED BASELINE</span></div><div class="plate-b col" style="gap:10px">
         <div class="row" style="gap:12px;align-items:center"><div class="scorebig" style="font-size:52px" data-score>—</div><div class="col" style="gap:4px"><span class="tag" data-state>NO BASELINE</span><span class="mono dim" style="font-size:11px" data-bstat></span></div></div>
         <div data-hist></div>
         <div class="row wrap" style="gap:6px"><button class="btn sm primary" data-learn>${icon('graduation-cap', 'sm')}Learn baseline (8 s)</button><button class="btn sm ghost" data-clear>${icon('trash-2', 'sm')}Clear</button></div>
@@ -100,7 +100,6 @@ export async function mount(page) {
         <div class="row wrap" style="gap:6px"><select class="input" data-veh style="flex:1;min-width:140px"><option value="">Attach to vehicle…</option>${FLEET.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select><button class="btn sm accent" data-wo>${icon('clipboard-plus', 'sm')}Raise WO</button></div></div></section>
     </div>
   </div>`;
-  if (innerWidth < 1100) $('.vib', page).style.gridTemplateColumns = 'minmax(0,1fr)';
   const cv = { wave: $('[data-wave]', page), spec: $('[data-spec]', page), wf: $('[data-wf]', page) };
   const hist = lineChart($('[data-hist]', page), { series: [{ name: 'Novelty score', color: '--s1', data: [] }], height: 120, yMin: 0, thresholds: [{ y: 3, label: 'Alarm', kind: 'crit' }], xFmt: v => `${Math.round(v)}s`, yFmt: v => v.toFixed(1), tipX: v => `t = ${v.toFixed(1)} s`, tipY: v => v.toFixed(2), legend: false });
   const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -143,7 +142,7 @@ export async function mount(page) {
     if (src === 'sim') { const n = Math.round(fs / 8); push(simulate(n, fs, simT, rpm, simFault, sev)); simT += n / fs; }
     if (src === 'mic' && mic) mic.pull();
     const info = $('[data-srcinfo]', page);
-    if (src === 'phone') info.textContent = Date.now() - lastPhone < 2000 ? `streaming from ${phoneName || 'phone'} · ${Math.round(fs)} Hz · Δf ${(fs / N).toFixed(2)} Hz` : 'waiting for a phone — open the Sensor Node on the phone (QR in the top bar → #/sensor)';
+    if (src === 'phone') info.textContent = Date.now() - lastPhone < 2000 ? `streaming from ${phoneName || 'phone'} · ${Math.round(fs)} Hz · Δf ${(fs / N).toFixed(2)} Hz` : 'waiting for a phone: scan the QR code on the laptop with it, then open More > Phone as a sensor';
     else info.textContent = `${src === 'mic' ? 'microphone' : 'simulator'} · ${Math.round(fs)} Hz · N ${N} · Δf ${(fs / N).toFixed(2)} Hz`;
     if (filled < ring.length * 0.9) return;
     const a = analyse(ring, fs, fmax); a.bands = bands(a.mag); lastA = a; tick++;
@@ -252,7 +251,7 @@ export async function mount(page) {
         tip.innerHTML = `<b>${(k * (fmax / a.mag.length)).toFixed(1)} Hz</b><div>Live ${(20 * Math.log10(a.mag[k] + 1e-6)).toFixed(1)} dB</div>${(base && base.spec.length === a.mag.length) ? `<div>Baseline ${(20 * Math.log10(base.spec[k] + 1e-6)).toFixed(1)} dB</div>` : ''}`; }
     }
   }
-  cv.spec.addEventListener('pointermove', e => { const r = cv.spec.getBoundingClientRect(); hover = { x: e.clientX - r.left }; });
+  cv.spec.addEventListener('pointermove', e => { const r = cv.spec.getBoundingClientRect(); hover = { x: ((e.clientX - r.left) / r.width) * cv.spec.clientWidth }; });
   cv.spec.addEventListener('pointerleave', () => { hover = null; $('[data-tip]', page).classList.add('hidden'); });
 
   // ---------- events ----------

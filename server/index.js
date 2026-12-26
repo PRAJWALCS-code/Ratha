@@ -64,6 +64,22 @@ function broadcast(msg, filter = () => true) {
   const s = JSON.stringify(msg);
   for (const [ws, c] of clients) if (ws.readyState === 1 && filter(c)) ws.send(s);
 }
+
+// Live view: what a headset shows, passed on to the screens that watch it. The headset only sends while somebody watches.
+// A picture is one binary message; the lowest bit of its first byte says that it can be shown without the ones before it.
+const TOO_SLOW = 400_000;   // bytes waiting for one screen: it skips to the next complete picture instead of falling behind
+const views = () => [...clients.values()].filter(c => c.view).map(c => ({ ...c.view, id: c.id, name: c.name }));
+const tellViews = () => broadcast({ type: 'views', list: views() }, c => c.subs.has('views'));
+function tellWatched(id) { for (const [ws, c] of clients) if (c.id === id && c.view) { const by = [...clients.values()].filter(t => t.watch === id); send(ws, { type: 'watched', n: by.length, plain: by.some(t => t.plain) }); } }
+function relay(from, data) {
+  if (!from.view || data.length < 2 || data.length > 1 << 20) return; const whole = data[0] & 1;
+  for (const [ws, c] of clients) {
+    if (c.watch !== from.id || ws.readyState !== 1) continue;
+    if (ws.bufferedAmount > TOO_SLOW) { c.skip = c.late = true; continue; }
+    if (c.skip && !whole) { if (c.late) { c.late = false; tellWatched(from.id); } continue; }   // it can take pictures again: ask for a complete one
+    c.skip = c.late = false; ws.send(data, { binary: true });
+  }
+}
 function presence() {
   return [...clients.values()].map(c => ({ id: c.id, role: c.role, name: c.name, device: c.device, page: c.page, since: c.since }));
 }
@@ -123,7 +139,8 @@ app.patch('/api/workorders/:id', (req, res) => {
 // defect log (photos from the phone's inspection camera)
 app.get('/api/defects', (req, res) => res.json(store.get('defects')));
 app.use('/defects', express.static(path.join(DATA, 'defects')));
-app.use('/vendor/mediapipe', express.static(path.join(ROOT, 'node_modules/@mediapipe/tasks-vision/wasm')));   // local WASM for gesture control
+app.use('/vendor/mediapipe', express.static(path.join(ROOT, 'node_modules/@mediapipe/tasks-vision/wasm')));   // local WASM for finding hands
+app.use('/models', express.static(path.join(ROOT, 'public/models')));
 app.post('/api/defects', (req, res) => {
   const { image, ...meta } = req.body;
   const id = `DF-${Date.now().toString(36).toUpperCase()}`;
@@ -182,9 +199,12 @@ const httpServer = http.createServer(app);
 const httpsServer = https.createServer({ key: cert.key, cert: cert.cert }, app);
 const wss = new WebSocketServer({ noServer: true });
 
+/** Browsers say which page opens a connection. Only our own pages may: another website could otherwise watch the live view of a headset. */
+const sameHost = (origin, host) => { try { return new URL(origin).host === host; } catch { return false; } };
 for (const srv of [httpServer, httpsServer]) {
   srv.on('upgrade', (req, socket, head) => {
     if (!req.url.startsWith('/ws')) return;
+    if (req.headers.origin && !sameHost(req.headers.origin, req.headers.host)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
   });
 }
@@ -195,17 +215,23 @@ wss.on('connection', (ws, req) => {
   send(ws, { type: 'welcome', id: c.id, fleet: fleet.snapshot(), alerts: fleet.alerts.slice(0, 20) });
   broadcast({ type: 'presence', list: presence() });
 
-  ws.on('message', raw => {
+  ws.on('message', (raw, binary) => {
+    if (binary) return relay(c, raw);
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     switch (m.type) {
       case 'hello':
         Object.assign(c, { role: m.role || c.role, name: (m.name || c.name).slice(0, 40), device: m.device || c.device });
-        broadcast({ type: 'presence', list: presence() });
+        broadcast({ type: 'presence', list: presence() }); if (c.view) tellViews();
         break;
       case 'page':
         c.page = m.page; broadcast({ type: 'presence', list: presence() }); break;
-      case 'sub': m.on ? c.subs.add(m.topic) : c.subs.delete(m.topic); break;
+      case 'sub': m.on ? c.subs.add(m.topic) : c.subs.delete(m.topic); if (m.on && m.topic === 'views') send(ws, { type: 'views', list: views() }); break;
+      case 'view':        // headset: I can be watched (`view` describes the picture), or not any more
+        c.view = m.view && typeof m.view === 'object' ? { kind: String(m.view.kind || ''), title: String(m.view.title || '').slice(0, 60) } : null; tellViews(); tellWatched(c.id); break;
+      case 'watch': {     // screen: show me this headset, or none; the headset answers with a complete picture. plain: I cannot show video, only single pictures
+        const old = c.watch; c.watch = m.id ? String(m.id) : null; c.plain = !!m.plain; c.skip = true; if (old && old !== c.watch) tellWatched(old); if (c.watch) tellWatched(c.watch); break;
+      }
       case 'cast':        // laptop → phone(s): open vehicle / procedure / step in AR
         broadcast({ type: 'cast', from: c.id, fromName: c.name, payload: m.payload }, t => (m.to ? t.id === m.to : t.device === 'phone' || t.role === 'ar'));
         break;
@@ -220,7 +246,7 @@ wss.on('connection', (ws, req) => {
         break;
     }
   });
-  ws.on('close', () => { clients.delete(ws); broadcast({ type: 'presence', list: presence() }); });
+  ws.on('close', () => { clients.delete(ws); broadcast({ type: 'presence', list: presence() }); if (c.view) tellViews(); if (c.watch) tellWatched(c.watch); });
 });
 
 httpServer.listen(HTTP_PORT, '0.0.0.0');

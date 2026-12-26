@@ -61,7 +61,7 @@ export function createRemote({ onSelect, onBack, onSeen, onRelease, spray = () =
     if (!on || /input|textarea|select/i.test(e.target?.tagName || '') || e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return;
     let code = e.code && e.code !== 'Unidentified' ? e.code : BY_KEYCODE[e.keyCode] || (e.key && e.key !== 'Unidentified' ? e.key : 'code' + (e.keyCode || e.which || 0));
     if (code.length === 1) code = 'Key' + code.toUpperCase();
-    const down = e.type === 'keydown', id = 'keys:' + code; e.preventDefault(); e.stopPropagation(); if (down && e.repeat && hold && !DIR[code] && !ICADE_UP[code] && !isTrigger('keys', id)) return;   // one long press goes back once
+    const down = e.type === 'keydown', id = 'keys:' + code; e.preventDefault(); e.stopPropagation(); if (down && e.repeat && hold && !DIR[code] && !ICADE_UP[code] && (T.id !== id || !isTrigger('keys', id))) return;   // one long press goes back once
     if (ICADE_UP[code]) { if (down) { icade = true; held.delete(ICADE_UP[code]); seen('keys', code); } return; }
     if (DIR[code]) { if (down) { if (!held.has(code)) { seen('keys', code); stickSeen('keys', code); } held.set(code, DIR[code]); } else if (!icade || !/^Key/.test(code)) held.delete(code); return; }
     if (icade && ICADE_BTN_UP.has(code)) { if (down) letGo(); return; }

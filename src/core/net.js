@@ -18,21 +18,22 @@ const subs = new Set(['fleet']);
 
 export function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws = new WebSocket(`${proto}://${location.host}/ws`); ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
     retry = 0;
     state.connected = true;
+    hello();   // first: whatever is announced next is announced with the name
     emit('connection', true);
-    hello();
     subs.forEach(t => t !== 'fleet' && send({ type: 'sub', topic: t, on: true }));
     queue.splice(0).forEach(m => ws.send(m));
   };
   ws.onclose = () => {
-    state.connected = false;
+    state.connected = false; state.views = [];
     emit('connection', false);
     setTimeout(connect, Math.min(8000, 500 * 2 ** retry++));
   };
   ws.onmessage = ev => {
+    if (typeof ev.data !== 'string') return emit('picture', ev.data);   // live view of a headset
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     switch (m.type) {
@@ -41,6 +42,7 @@ export function connect() {
         emit('fleet', m.fleet); emit('alerts', state.alerts); break;
       case 'fleet': state.fleet = m.fleet; emit('fleet', m.fleet); break;
       case 'alert': state.alerts.unshift(m.alert); state.alerts.length = Math.min(120, state.alerts.length); emit('alert', m.alert); emit('alerts', state.alerts); break;
+      case 'views': state.views = m.list; emit('views', m.list); break;   // headsets that can be watched
       case 'presence': state.presence = m.list; emit('presence', m.list); break;
       default: emit(m.type, m);
     }
@@ -51,6 +53,12 @@ export function send(msg) {
   const s = JSON.stringify(msg);
   if (ws && ws.readyState === 1) ws.send(s); else queue.push(s);
 }
+/** Sends a picture of the live view, unless earlier ones are still waiting: then it returns false and the picture is lost. */
+export function sendPicture(data, limit = 300_000) {
+  if (!ws || ws.readyState !== 1 || ws.bufferedAmount > limit) return false; ws.send(data); return true;
+}
+/** Bytes that are still on their way out. */
+export const waiting = () => ws?.bufferedAmount || 0;
 export function hello() {
   const me = state.me || {};
   send({ type: 'hello', name: me.name || 'Guest', role: me.role || 'trainee', device: isPhone() ? 'phone' : 'desktop' });

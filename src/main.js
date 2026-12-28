@@ -149,7 +149,7 @@ async function phoneModal() {
       <div class="mono" style="font-size:15px;word-break:break-all"><b>${esc(url || 'No LAN address found')}</b></div>
       ${(info.lan || []).slice(1).map(a => `<div class="mono dim" style="font-size:11px">alt: https://${esc(a.address)}:${info.httpsPort} (${esc(a.name)})</div>`).join('')}
       <div class="callout note"><div class="ct">${icon('info', 'sm')}Note</div><p>The phone shows a certificate warning once (self-signed HTTPS is required for camera, motion sensors and WebXR). Tap <b>Advanced → Proceed</b>.</p></div>
-      <div class="callout caution"><div class="ct">${icon('triangle-alert', 'sm')}Caution</div><p>If the phone can't connect, allow Node.js through Windows Firewall on <b>Private</b> networks.</p></div>
+      <div class="callout caution"><div class="ct">${icon('triangle-alert', 'sm')}Caution</div><p>If the phone can't connect: set this Wi-Fi to <b>Private</b> in the laptop's network settings, and allow <b>${info.backend?.startsWith('C#') ? '.NET Host (dotnet.exe)' : 'Node.js'}</b> through Windows Firewall. College Wi-Fi often blocks devices from each other; the phone's hotspot works.</p></div>
     </div></div>`);
   if (url) body.querySelector('[data-q]').src = await QRCode.toDataURL(url, { margin: 1, width: 360, color: { dark: '#1E2117', light: '#ffffff' } });
   modal({ title: 'Open RATHA on your phone', body, wide: true });

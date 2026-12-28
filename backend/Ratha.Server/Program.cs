@@ -69,7 +69,7 @@ app.MapGet("/api/info", () => new
 app.MapGet("/api/fleet", () => { lock (gate) return fleet.Snapshot(); });
 app.MapGet("/api/alerts", () => { lock (gate) return fleet.Alerts.ToArray(); });
 app.MapGet("/api/presence", () => hub.Presence());
-app.MapGet("/backend", () => Results.Content(StatusPage.Html, "text/html"));
+app.MapGet("/backend", () => Results.File(Path.Combine(root, "backend", "status.html"), "text/html; charset=utf-8"));   // reads /api/status once a second
 app.MapGet("/api/status", () =>
 {
     var me = System.Diagnostics.Process.GetCurrentProcess();
@@ -77,6 +77,8 @@ app.MapGet("/api/status", () =>
     lock (gate) fleetNow = new { fleet.SimHours, fleet.Speed, readiness = fleet.Snapshot().Readiness, vehicles = fleet.Snapshot().Vehicles.Length };
     return new
     {
+        language = "C# / ASP.NET Core",
+        source = new[] { new[] { "backend/Ratha.Core", "simulator, AI" }, ["backend/Ratha.Server", "this server"], ["backend/Ratha.Tests", "parity test against the JavaScript version"] },
         runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
         os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
         server = "Kestrel (ASP.NET Core)",

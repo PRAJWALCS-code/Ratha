@@ -3,6 +3,7 @@
 //                 its other button goes back or opens the menu. Without a remote: tap the screen = trigger, hold = walk.
 //   VR headset    controller rays, trigger = use, trigger on the floor = teleport
 //   Desktop       mouse-look and WASD, click = use, Q = back, M = menu
+import { keepAwake } from '../core/awake.js';
 import * as THREE from 'three';
 import { icon, esc, $, isPhone, healthCss } from '../core/dom.js';
 import { state, on } from '../core/state.js';
@@ -463,7 +464,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
       $('[data-center]', page).innerHTML = ''; wakeSound(); remote.lockMouse(true); remote.listenToMediaKeys(); history.pushState(null, '', location.href);
       try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); hs.wasFull = true; } catch { /* stays in the browser window */ }
       try { await screen.orientation.lock('landscape'); } catch { /* the user turns the phone */ }
-      try { hs.lock = await navigator.wakeLock.request('screen'); } catch { /* optional */ }
+      hs.lock?.(); hs.lock = keepAwake();
       setTimeout(warm, 500); setTimeout(() => face(now().x, now().z), 1200); setTimeout(goLive, 5000);   // the phone sits in the headset now
       if (!orient) setTimeout(() => { if (!orient) toast({ title: 'No motion sensor', body: 'Open the https address of the laptop in Chrome on the phone.', level: 'warning', timeout: 9000 }); }, 1500);
     };
@@ -480,7 +481,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
     if (typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission().catch(() => {});
     addEventListener('deviceorientation', onOrient); hs.wasFull = false;
     try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); hs.wasFull = !!document.fullscreenElement; await screen.orientation?.lock?.('landscape'); } catch { /* not every browser allows it */ }
-    try { hs.lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
+    hs.lock?.(); hs.lock = keepAwake();
     stereoOn(); hsSetup();
   }
   function hsSetup() {
@@ -510,7 +511,7 @@ onSeen: (kind, what, learned) => showRemote(learned), spray: () => !!life.blaze.
   }
   function hsStop() { live.set(false);
     if (!hs.on) return; clearInterval(hs.countT); clearInterval(hs.listen); remote.enable(false); if (held) release(true); if (life.driver) life.stepOut(); aim.p.mesh.visible = cap.mesh.visible = bar.mesh.visible = false; hs.unsync?.();
-    hs.on = hs.live = hs.taken = false; hs.down = 0; root.classList.remove('hs-on', 'hs-mode'); menu.hide(); hs.lock?.release?.().catch(() => {}); hs.lock = null;
+    hs.on = hs.live = hs.taken = false; hs.down = 0; root.classList.remove('hs-on', 'hs-mode'); menu.hide(); hs.lock?.(); hs.lock = null;
     try { screen.orientation?.unlock?.(); } catch { /* ignore */ }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     removeEventListener('deviceorientation', onOrient); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); stage.setRender(drawPlain); base.setQuality(0); stage.resize(); gaze.visible = false;

@@ -321,7 +321,7 @@ namespace Ratha
         private void OnOnline()
         {
             _led.style.backgroundColor = Backend.Online ? Ui.Ok : Ui.Red;
-            _online.text = Backend.Online ? "C# BACKEND ONLINE" : "WAITING FOR BACKEND  " + Backend.Url;
+            _online.text = Backend.Online ? Backend.Kind.ToUpperInvariant() + " BACKEND ONLINE" : "WAITING FOR BACKEND  " + Backend.Url;
         }
 
         private float _frames, _worst, _since;

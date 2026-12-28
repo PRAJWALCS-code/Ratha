@@ -38,7 +38,7 @@ namespace Ratha
 
         private List<Scene> Story => _story ??= new List<Scene>
         {
-            new Scene("The fleet this morning", () => $"Twelve vehicles are simulated and checked by the AI on the C# backend. Fleet readiness is {Readiness}. Watch {Name(Vehicle)}.", async () =>
+            new Scene("The fleet this morning", () => $"Twelve vehicles are simulated and checked by the AI on the {Backend.Kind} backend. Fleet readiness is {Readiness}. Watch {Name(Vehicle)}.", async () =>
             {
                 VehicleId = StoryVehicle;
                 await Backend.Post($"/api/vehicles/{StoryVehicle}/repair", "{}");

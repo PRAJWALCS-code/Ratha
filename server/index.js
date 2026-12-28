@@ -12,7 +12,10 @@ import qrcodeTerminal from 'qrcode-terminal';
 import { PdMEngine } from '../shared/pdm.js';
 import { Fleet } from './fleet.js';
 import { createStore } from './store.js';
-import { copilotAnswer, copilotEnabled } from './copilot.js';
+import { ask, copilotAnswer, copilotEnabled } from './copilot.js';
+import { compose, facts } from './ask.js';
+import { Diagnoser, parseSymptoms } from '../shared/diagnosis.js';
+import { SYMPTOM_BY_ID, TEST_BY_ID } from '../shared/knowledge.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(ROOT);   // resolve CSS/package imports from the project folder whatever the launch cwd
@@ -85,17 +88,20 @@ function presence() {
 }
 
 const fleet = new Fleet(engine, { onAlert: al => broadcast({ type: 'alert', alert: al }) });
+let ticks = 0, tickMs = 0;
 setInterval(() => {
-  fleet.tick();
+  const t0 = performance.now(); fleet.tick(); const ms = performance.now() - t0; ticks++; if (ms > 0.5) tickMs = ms;   // the last tick that simulated sensors and ran the AI
   broadcast({ type: 'fleet', fleet: fleet.snapshot() }, c => c.subs.has('fleet'));
 }, 1000);
 
 // ---------- REST ----------
 const app = express();
 app.use(express.json({ limit: '12mb' }));
+const calls = new Map();   // for the status page
+app.use((req, res, next) => { res.on('finish', () => { const p = req.route?.path; if (p?.startsWith?.('/api') && p !== '/api/status') { const k = `${req.method} ${p}`; calls.set(k, (calls.get(k) || 0) + 1); } }); next(); });
 
 app.get('/api/info', (req, res) => res.json({
-  name: 'RATHA', version: '1.0.0', lan: LAN, httpPort: HTTP_PORT, httpsPort: HTTPS_PORT,
+  name: 'RATHA', version: '1.1.0', backend: 'Node.js ' + process.versions.node, lan: LAN, httpPort: HTTP_PORT, httpsPort: HTTPS_PORT,
   phoneUrl: LAN[0] ? `https://${LAN[0].address}:${HTTPS_PORT}` : null,
   model: engine ? engine.bundle.metrics : null, trainedAt: engine?.bundle.trainedAt, copilotLLM: copilotEnabled(),
 }));
@@ -113,11 +119,23 @@ app.post('/api/vehicles/:id/repair', (req, res) => {
   store.update('workorders', list => list.forEach(w => { if (w.vehicle === req.params.id && (!req.body.fault || w.fault === req.body.fault) && w.status !== 'done') { w.status = 'done'; w.closed = Date.now(); } }));
   res.json({ ok });
 });
+app.post('/api/vehicles/:id/whatif', (req, res) => {
+  const w = fleet.imagine(req.params.id, req.body?.sensor, Math.max(-20, Math.min(20, +req.body?.shift || 0)));
+  if (w) res.json(w); else res.status(404).json({ error: 'unknown vehicle or sensor' });
+});
 app.post('/api/sim', (req, res) => {
   if (req.body.speed != null) fleet.speed = Math.max(0, Math.min(32, +req.body.speed));
   if (req.body.randomFaults != null) fleet.randomFaults = !!req.body.randomFaults;
   broadcast({ type: 'fleet', fleet: fleet.snapshot() });
   res.json({ speed: fleet.speed, randomFaults: fleet.randomFaults });
+});
+
+// Bayesian diagnosis for the Unity app (the web app does it in the browser): complaint, answered questions, test results and the AI
+app.post('/api/diagnose', (req, res) => {
+  const { vehicle, complaint, evidence } = req.body || {}, dx = new Diagnoser({ ml: fleet.byId(vehicle)?.assessment?.probs || null }), symptoms = parseSymptoms(String(complaint || ''));
+  for (const s of symptoms) dx.observe(s.id, s.present);
+  for (const [id, value] of Object.entries(evidence || {})) if (SYMPTOM_BY_ID[id] || TEST_BY_ID[id]) dx.observe(id, value);   // explicit answers win over parsed text
+  res.json({ ranked: dx.ranked(), tests: dx.rankTests(), question: dx.bestQuestion()?.symptom || null, symptoms });
 });
 
 // work orders
@@ -170,7 +188,30 @@ app.post('/api/copilot', async (req, res) => {
   catch (e) { res.status(503).json({ error: String(e.message || e) }); }
 });
 
+// Unity app: always answers, from the live state of the vehicle
+app.post('/api/ask', async (req, res) => {
+  const q = req.body?.q, now = fleet.snapshot(), v = fleet.detail(req.body?.vehicle ?? now.vehicles[0].id, 1);
+  if (typeof q !== 'string' || !q.trim()) return res.status(400).json({ error: 'missing question' });
+  if (!v?.assessment) return res.status(404).json({ error: 'unknown vehicle' });
+  if (copilotEnabled()) try { const r = await ask(facts(now, v), q); if (r.answer && !r.refused) return res.json({ ...r, source: 'claude' }); } catch (e) { console.log(`Copilot: Claude not available (${e.name}), answering offline.`); }
+  res.json(compose(q, now, v));
+});
+
 app.get('/api/presence', (req, res) => res.json(presence()));
+
+// the status page, the same one as in the C# backend
+app.get('/backend', (req, res) => res.sendFile(path.join(ROOT, 'backend/status.html')));
+app.get('/api/status', (req, res) => {
+  const f = fleet.snapshot();
+  res.json({
+    language: 'Node.js / Express', source: [['server/', 'this server'], ['shared/', 'simulator, AI'], ['backend/', 'the same in C#']],
+    runtime: 'Node.js ' + process.versions.node, os: `${os.type()} ${os.release()}`, server: 'Express', pid: process.pid, uptimeSeconds: Math.floor(process.uptime()),
+    memoryMb: Math.round(process.memoryUsage().rss / 104857.6) / 10, threads: null, gcCollections: null, ticks, tickMs: Math.round(tickMs * 100) / 100,
+    fleet: { simHours: f.simHours, speed: f.speed, readiness: f.readiness, vehicles: f.vehicles.length }, clients: presence(),
+    requests: [...calls].sort((a, b) => b[1] - a[1]).map(([route, count]) => ({ route, count })),
+    model: { trainedAt: engine?.bundle.trainedAt, metrics: engine?.bundle.metrics }, ports: { http: HTTP_PORT, https: HTTPS_PORT, phoneUrl: LAN[0] ? `https://${LAN[0].address}:${HTTPS_PORT}` : null },
+  });
+});
 
 // messages from a phone that has no visible console (VR remote signals, what the AR view does)
 const clientLog = [];
@@ -180,6 +221,7 @@ app.post('/api/client-log', (req, res) => {
   res.json({ ok: true });
 });
 app.get('/api/client-log', (req, res) => res.json(clientLog));
+app.use('/api', (req, res) => res.status(404).json({ error: 'unknown endpoint' }));
 
 // ---------- front-end ----------
 let vite = null;
@@ -249,8 +291,9 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => { clients.delete(ws); broadcast({ type: 'presence', list: presence() }); if (c.view) tellViews(); if (c.watch) tellWatched(c.watch); });
 });
 
-httpServer.listen(HTTP_PORT, '0.0.0.0');
-httpsServer.listen(HTTPS_PORT, '0.0.0.0', () => {
+// no address given: IPv4 and IPv6, because Windows can look up `localhost` as ::1
+httpServer.listen(HTTP_PORT);
+httpsServer.listen(HTTPS_PORT, () => {
   const phone = LAN[0] ? `https://${LAN[0].address}:${HTTPS_PORT}` : null;
   console.log('\n  ██████   █████  ████████ ██   ██  █████ ');
   console.log('  RATHA · AI-Assisted AR Maintenance Framework ' + (PROD ? '(production)' : '(dev)'));

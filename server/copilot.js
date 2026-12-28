@@ -3,6 +3,7 @@
 // turns the retrieved passages into a grounded, cited answer with Claude.
 // Enabled when credentials exist (ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN, or RATHA_LLM=1
 // after `ant auth login`). Without them the client uses its local answer composer.
+// The Unity app asks /api/ask instead: there Claude gets the live state of the vehicle (ask.js).
 import Anthropic from '@anthropic-ai/sdk';
 
 const MODEL = 'claude-opus-5-5';
@@ -13,16 +14,21 @@ export function copilotEnabled() {
 }
 
 const SYSTEM = `You are RATHA, a maintenance copilot for a fictional training fleet of defence vehicles (ATLAS 8x8 APC, BASTION MBT, MULE 4x4 truck).
-Answer the technician's question using ONLY the numbered manual passages provided. Cite passages inline as [1], [2].
-If the passages do not contain the answer, say so plainly and suggest which procedure or test to consult.
+Answer the technician's question using ONLY the facts or numbered manual passages provided. Cite passages inline as [1], [2] when there are any.
+If they do not contain the answer, say so plainly and suggest which procedure or test to consult.
 Always surface any WARNING or CAUTION that applies. Be concise: short steps or 2–5 sentences, no preamble.`;
 
 export async function copilotAnswer({ q, passages = [], context = null }) {
   if (!copilotEnabled()) throw new Error('LLM copilot not configured');
   if (!q || typeof q !== 'string') throw new Error('missing question');
-  client ||= new Anthropic();
   const docs = passages.slice(0, 8).map((p, i) => `[${i + 1}] ${p.title} (${p.ref})\n${p.text}`).join('\n\n');
   const ctx = context ? `\nCurrent context: ${JSON.stringify(context).slice(0, 800)}` : '';
+  return ask(`Manual passages:\n\n${docs}${ctx}`, q);
+}
+
+/** One question answered from the given text only. */
+export async function ask(facts, q) {
+  client ||= new Anthropic({ timeout: 40_000, maxRetries: 1 });
   const response = await client.beta.messages.create({
     model: MODEL,
     max_tokens: 2000,
@@ -30,7 +36,7 @@ export async function copilotAnswer({ q, passages = [], context = null }) {
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     system: SYSTEM,
-    messages: [{ role: 'user', content: `Manual passages:\n\n${docs}${ctx}\n\nQuestion: ${q.slice(0, 1000)}` }],
+    messages: [{ role: 'user', content: `${facts}\n\nQuestion: ${q.slice(0, 1000)}` }],
   });
   if (response.stop_reason === 'refusal') return { answer: 'The model declined this request. Please rephrase.', model: response.model, refused: true };
   const answer = response.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();

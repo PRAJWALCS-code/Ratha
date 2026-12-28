@@ -1,5 +1,5 @@
 // RATHA server — live fleet digital twins: physics-of-failure simulation + ML assessment each tick.
-import { FLEET, FAULTS, FAULT_BY_ID, SIM, VEHICLE_TYPES } from '../shared/catalog.js';
+import { FLEET, FAULTS, FAULT_BY_ID, HEALTH_SENSORS, SIM, VEHICLE_TYPES } from '../shared/catalog.js';
 import { makeRng, sampleCondition, readSensors, stepDamage, randomRate } from '../shared/sim.js';
 
 const HISTORY = 480;   // samples kept per vehicle (240 engine-hours)
@@ -144,6 +144,14 @@ export class Fleet {
     for (let k = v.buffer.length - SIM.WINDOW; k < v.buffer.length; k++) {
       v.buffer[k] = readSensors(sampleCondition(v.rng, v.mix, v.climate, this.simHours), v.damage, v.rng);
     }
+  }
+
+  /** Assesses a vehicle as if one sensor read `sd` standard deviations differently. Changes nothing in the fleet. */
+  imagine(id, sensor, sd) {
+    const v = this.byId(id);
+    if (!v || !this.engine || !HEALTH_SENSORS.includes(sensor)) return null;
+    const delta = sd * this.engine.bundle.baseline.sd[sensor], win = v.buffer.slice(-SIM.WINDOW).map(s => ({ ...s, [sensor]: s[sensor] + delta }));
+    return { sensor, value: win[win.length - 1][sensor], delta, assessment: this.engine.assess(win) };
   }
 
   summary(v) {

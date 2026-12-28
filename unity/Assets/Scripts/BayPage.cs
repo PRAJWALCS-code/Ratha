@@ -200,7 +200,7 @@ namespace Ratha
         // ---------- procedure ----------
         public void Begin(string proc, bool assess)
         {
-            if (!View) { App.Toast("Waiting for the C# backend"); return; }
+            if (!View) { App.Toast("Waiting for the backend"); return; }
             _proc = Kb.Procedure(proc);
             _assess = assess;
             _step = _errors = _firstTry = 0;

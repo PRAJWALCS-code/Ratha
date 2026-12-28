@@ -18,6 +18,8 @@ namespace Ratha
     {
         public static string Url { get; private set; } = "http://localhost:5173";
         public static bool Online { get; private set; }
+        /// <summary>Which of the two backends answers: "C#" or "Node.js".</summary>
+        public static string Kind { get; private set; } = "C#";
         public static Node Fleet { get; private set; } = Node.Parse("{}");
         public static readonly List<Node> Alerts = new List<Node>();
 
@@ -91,6 +93,7 @@ namespace Ratha
                 {
                     using var ws = _ws = new ClientWebSocket();
                     await ws.ConnectAsync(new Uri("ws" + Url.Substring(4) + "/ws"), stop);
+                    Kind = (await Get("/api/info"))["backend"].Str.StartsWith("C#") ? "C#" : "Node.js";
                     SetOnline(true);
                     Send(Node.Obj("type", "hello", "name", "Unity bay", "role", "trainee", "device", "unity"));
                     foreach (var topic in Topics) Send(Node.Obj("type", "sub", "topic", topic, "on", true));

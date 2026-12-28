@@ -44,7 +44,7 @@ public sealed class LiveWindow : EditorWindow
     {
         if (_problem != null) { EditorGUILayout.HelpBox(_problem, MessageType.Info); return; }
         var all = _fleet["vehicles"].Items;
-        EditorGUILayout.LabelField($"C# backend at {Backend.Url}", EditorStyles.miniLabel);
+        EditorGUILayout.LabelField($"Backend at {Backend.Url}", EditorStyles.miniLabel);
         EditorGUILayout.LabelField("Fleet readiness", Ui.Pct(_fleet["readiness"].Num), EditorStyles.boldLabel);
         _vehicle = EditorGUILayout.Popup("Vehicle", _vehicle, all.Select(x => $"{x["name"].Str}  ({x["status"].Str})").ToArray());
         var v = all[_vehicle];

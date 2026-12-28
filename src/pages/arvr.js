@@ -8,6 +8,7 @@
 //   stick, if there is one turns and resizes the vehicle
 // The camera, the room and the two eyes are in src/xr/passthrough.js. Lengths here are real metres; the vehicle itself is always drawn
 // at its true size and the wearer is scaled instead (`rig`), so its surfaces, shadows and movements are the same as in the VR base.
+import { keepAwake } from '../core/awake.js';
 import * as THREE from 'three';
 import { icon, esc, $, isPhone } from '../core/dom.js';
 import { state, on } from '../core/state.js';
@@ -470,7 +471,7 @@ export async function mount(page, { query = {} } = {}) {
   }
   const here = location.href; let guarded = !!history.state?.arGuard;   // one entry in the history takes Android's back button while the plain view is open
   const fullScreen = () => { wantFull = false; const ask = async () => { try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* */ } }; return Promise.race([ask(), new Promise(r => setTimeout(r, 1500))]); };   // where it is refused it stays in the browser window
-  const letSleep = () => { lock?.release?.().catch(() => {}); lock = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  const letSleep = () => { lock?.(); lock = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
   async function enter(plain = false) {
     if (busy || S.live || gone) return; if (reset) return reset(); busy = true; note = ''; wakeSound(); remote.listenToMediaKeys(); used = read(AR_KEY).sharp || 1; fitCanvas(); const hooks = { root, scale: used, onFrame: tick, onPress, onRelease, onDrag, onEnd: ended };
     try {
@@ -478,7 +479,7 @@ export async function mount(page, { query = {} } = {}) {
       if (arcore && !plain) s = await openArcore(renderer, hooks);
       else {
         if (isPhone()) { if (!guarded) { guarded = true; history.pushState({ arGuard: 1 }, '', here); } await fullScreen(); }
-        try { lock = await navigator.wakeLock.request('screen'); } catch { /* optional */ }
+        lock?.(); lock = keepAwake();
         s = await openCamera(renderer, { ...hooks, video: isPhone() ? null : await webcam() });
       }
       if (gone) { s.stop(); letSleep(); return; }   // the page was left while the browser was still asking
@@ -496,7 +497,7 @@ export async function mount(page, { query = {} } = {}) {
   /** On a computer without a webcam the view still opens, with an empty room. */
   async function webcam() { const v = document.createElement('video'); v.muted = v.playsInline = true; try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); await v.play(); } catch { /* no camera here */ } return v; }
   function ended() { if (S.live) { src = null; stopped(); note = 'AR was closed. Tap to go back in.'; startScreen(); } }
-  function stopped() { live.set(false); S.live = was = spent = false; grab = S.glide = coming = downT = null; touched = 0; remote.enable(false); if (held) putDown(true); menu.hide(); looseAnchor(); sound.silence(); model.setEngineRunning(false); if (model.goal.apart) model.setApart(false); if (model.xray) model.setXray(false); S.heat = S.lent = false; colours(); root.classList.remove('ar-live', 'in-session'); letSleep(); fitCanvas(); }
+  function stopped() { live.set(false); S.live = was = spent = false; grab = S.glide = coming = downT = null; touched = 0; remote.enable(false); if (held) putDown(true); menu.hide(); looseAnchor(); sound.silence(); model.setEngineRunning(false); if (model.goal.apart) model.setApart(false); if (model.xray) model.setXray(false); if (S.scan >= 0) { S.scan = -1; model.setScan(null); } S.heat = S.lent = false; colours(); root.classList.remove('ar-live', 'in-session'); letSleep(); fitCanvas(); }
   function leave() { const s = src; src = null; stopped(); s?.stop(); note = ''; startScreen(); }
 
   // the panels are drawn once, so their letters have to be there first

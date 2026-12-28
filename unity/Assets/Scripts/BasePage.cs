@@ -405,7 +405,7 @@ namespace Ratha
         private void ShowFleet()
         {
             var f = Backend.Fleet; var vehicles = f["vehicles"].Items;
-            if (vehicles.Count == 0) { _fleet.Clear(); _fleet.Add(Ui.Text("Waiting for the C# backend. The base works without it, but shows no live status.", "wrap dim")); return; }
+            if (vehicles.Count == 0) { _fleet.Clear(); _fleet.Add(Ui.Text("Waiting for the backend. The base works without it, but shows no live status.", "wrap dim")); return; }
             _kpis.Clear();
             _kpis.Add(Ui.Kpi("Readiness", Ui.Pct(f["readiness"].Num), "live"));
             foreach (var s in new[] { "FMC", "PMC", "NMC" }) _kpis.Add(Ui.Kpi(s, f["counts"][s].Num.ToString("0"), Ui.StatusText(s).ToLowerInvariant(), Ui.StatusColor(s)));

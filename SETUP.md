@@ -13,7 +13,7 @@ Three parts work together:
 | Tool | Version | Needed for |
 |---|---|---|
 | [Git](https://git-scm.com/download/win) | any | getting the code |
-| [Node.js](https://nodejs.org) | 20 or newer (LTS) | building the web app |
+| [Node.js](https://nodejs.org) | LTS: 20.19 or newer, or 22.12 or newer | building the web app |
 | [.NET SDK](https://dotnet.microsoft.com/download/dotnet/8.0) | 8 (a newer one alone is not enough) | the backend (not needed if Unity 6 is installed: the backend uses the .NET inside Unity) |
 | [Unity Hub](https://unity.com/download) + Unity **6000.6.10f1** (exactly this version) with **Windows Build Support (Mono)** | | only to open, change or rebuild the Unity app. Sign in to Unity Hub with a free Unity account and accept the free Personal licence, or the editor closes at once |
 
@@ -39,13 +39,13 @@ Use a folder **outside OneDrive** (for example `C:\dev`).
 ```powershell
 git clone https://github.com/shaswatk45/Ratha.git
 cd Ratha
-npm install
-npm run build
-npm run backend
+npm.cmd install
+npm.cmd run build
+npm.cmd run backend
 ```
 
 When it prints the addresses, check it at **http://localhost:5173/backend**, a live status page of the C# server. The web app is at http://localhost:5173.
-If Windows Firewall asks about `dotnet.exe`, allow **Private networks**, so a phone on the same Wi-Fi can connect.
+For the phone: set the Wi-Fi to **Private** (*Settings > Network & internet > Wi-Fi > properties of the network*; Windows 11 makes a new Wi-Fi *Public*), and when Windows Firewall asks about `dotnet.exe` or Node.js, allow **Private networks**.
 
 ## 3. Run the Unity app
 
@@ -78,8 +78,8 @@ Other pages: drag to turn the view, mouse wheel to zoom, click a part to select 
 ## 4. Check that everything works
 
 ```powershell
-npm test               # JavaScript AI: 11 checks
-npm run backend:test   # C# AI and simulator against the JavaScript version: 8,377 values
+npm.cmd test               # JavaScript AI: 11 checks
+npm.cmd run backend:test   # C# AI and simulator against the JavaScript version: 8,377 values
 ```
 
 ## Phone (Android, AR)
@@ -92,13 +92,28 @@ The phone uses the web app over **https://\<laptop-ip\>:5443** (shown by the bac
 
 **The laptop shows what the headset sees:** open `http://localhost:5173/#/live` on the laptop while the phone is in VR or AR.
 
+## Windows blocks the backend or the Unity app
+
+*"An Application Control policy has blocked this file"* or **0x800711C7** comes from Windows 11's **Smart App Control**. It refuses programs that are neither signed nor known to Microsoft, and a C# server that was compiled on the laptop a minute ago is always both. Windows has no "allow this one file", and a certificate you make yourself does not count. What works:
+
+1. **Do nothing.** `start.bat` notices it and starts the **Node.js backend** instead: same simulator, same AI, same addresses, and the web app, the phone and the Unity app all work with it. `start.bat -Node` goes there directly.
+2. **Show the C# backend from a second laptop** where it runs. There: `npm.cmd run backend`. Here, on the same Wi-Fi, with that laptop's address:
+   ```powershell
+   .\start.bat -Server http://192.168.1.20:5173
+   ```
+   This opens the C# status page and the Unity app here, connected to the C# backend there.
+3. **If `RATHA.exe` itself is blocked**, run the Unity app on the second laptop, or use the web app here: it has the same base, vehicles and diagnosis.
+4. **Turning Smart App Control off** is up to the owner of the laptop: *Settings > Privacy & security > Windows Security > App & browser control > Smart App Control settings*. Windows then no longer stops unknown programs, for the whole laptop, not only for RATHA. Microsoft's [FAQ](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) says that recent updates let you turn it on again, but another Microsoft page calls it a one-way step, so do not count on it. If that page shows it is off already, a company or college manages the laptop: ask them.
+
 ## Common problems
 
 | Problem | Fix |
 |---|---|
+| `npm.ps1 cannot be loaded because running scripts is disabled` | Write `npm.cmd` instead of `npm` |
+| `0x800711C7`, *An Application Control policy has blocked this file* | See the section above |
 | `Port 5173 is already in use` | A backend is already running. Use it, or close the other window |
 | *Live view* says *No headset is on* | Enter VR or AR on the phone, not only open the page. In AR, *Menu > More > Live view* must be on |
 | Unity app says *Waiting for backend* | Start the backend first, or pass `-server` with the right address |
-| Phone cannot connect | Same Wi-Fi as the laptop; allow `dotnet.exe` (or Node) through Windows Firewall on private networks |
+| Phone cannot connect | Same Wi-Fi as the laptop; the Wi-Fi set to *Private*; `.NET Host` (C# backend) or *Node.js* (Node backend) allowed through Windows Firewall on private networks. College Wi-Fi often keeps devices apart: use the phone's hotspot |
 | The Unity editor closes right after starting, *No valid Unity Editor license found* | Open Unity Hub, sign in, and check that its *Licenses* page lists a *Personal* licence (*Add* gets a free one). Keep the Hub open while using the editor |
 | `unity\build.ps1` cannot find Unity | Install Unity 6000.6.10f1 with Windows Build Support from Unity Hub, or pass `-Unity "D:\path\to\Unity.exe"` |

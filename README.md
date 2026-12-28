@@ -84,18 +84,21 @@ STEP 4, START EVERYTHING
   .\start.bat
   The first time it installs packages, builds the web app and compiles the backend, so it takes several minutes. It opens a
   second window titled "RATHA C# backend", the status page and the Unity app. The backend window must stay open.
-  If Windows Firewall asks about dotnet, I tick "Private networks" and click Allow.
+  Windows may block the C# backend because it is not signed ("Application Control policy", 0x800711C7). start.bat then opens
+  "RATHA Node backend" by itself: the same backend in Node.js, and everything else works the same. That is fine.
+  For the phone the Wi-Fi must be Private (Settings, Network and internet, the connection's properties); Windows 11 makes a
+  new one Public. If Windows Firewall asks about dotnet or Node.js, I tick "Private networks" and click Allow.
   CHECKS:
   - Invoke-RestMethod http://localhost:5173/api/info   returns data and a phoneUrl
-  - http://localhost:5173/backend   the C# backend's live status page opens
+  - http://localhost:5173/backend   the backend's live status page opens and names the backend that runs
   - http://localhost:5173           the web app opens
-  - the Unity app shows "C# BACKEND ONLINE" at the top right and opens on the command base: a hall with tanks. Its buttons
+  - the Unity app shows "BACKEND ONLINE" at the top right and opens on the command base: a hall with tanks. Its buttons
     "Drive a tank", "Fire on the range" and "Fly the helicopter" work, and E or Esc gets out of each of them at once
   Later starts are the same command and take seconds.
 
 STEP 5, SELF-TESTS
   npm.cmd test                  expect: 11 passed, 0 failed
-  npm.cmd run backend:test      expect: 8377 values compared, 0 different
+  npm.cmd run backend:test      expect: 8377 values compared, 0 different (not possible where Windows blocks the C# backend)
   Optional, takes about 5 minutes and moves through the Unity app by itself, with the backend running:
   Start-Process .\RATHA-Unity-Windows\RATHA.exe -ArgumentList '-tour','C:\dev\ratha-check' -Wait
   Get-Content C:\dev\ratha-check\report.txt -Tail 1      expect: ALL PASS
@@ -154,7 +157,12 @@ TROUBLESHOOTING
 - "node", "git" or "dotnet" is not recognized: open a new terminal or refresh the path as shown above.
 - "No .NET SDK found", or "You must install or update .NET to run this application": the .NET 8 SDK is missing (only the
   Runtime, or only .NET 9 or 10, is installed). Install Microsoft.DotNet.SDK.8 next to what is there.
-- Port 5173 is already in use: a backend is already running. Use it, or close the window titled "RATHA C# backend".
+- "An Application Control policy has blocked this file", 0x800711C7: Smart App Control in Windows 11 blocks programs that are
+  not signed, and there is no exception for a single file. Do NOT turn it off, change the registry or work around it for me.
+  start.bat uses the Node.js backend by itself (or: .\start.bat -Node). To show the C# backend, run it on another laptop with
+  npm.cmd run backend and connect this one:  .\start.bat -Server http://<address of that laptop>:5173
+  If RATHA.exe is blocked too, use http://localhost:5173 here, or run the Unity app on the other laptop.
+- Port 5173 is already in use: a backend is already running. Use it, or close the window titled "RATHA ... backend".
 - npm install fails: check the internet connection, run it again, and make sure the folder is not in OneDrive.
 - The phone cannot open the page, in this order: same network? Address starts with https and ends with :5443/vr ? Laptop's
   network set to Private (Settings, Network and internet, the connection's properties)? Then, with my permission, in an
@@ -188,17 +196,17 @@ More detail for people: [SETUP.md](SETUP.md).
 By hand, with the Node server:
 
 ```powershell
-npm install
-npm run train      # optional: the trained model ships in public/models, this retrains it (~1–2 min)
-npm test           # 11 checks: model accuracy, anomaly detector, RUL, Bayesian diagnosis, NLP
-npm run dev
+npm.cmd install
+npm.cmd run train      # optional: the trained model ships in public/models, this retrains it (~1–2 min)
+npm.cmd test           # 11 checks: model accuracy, anomaly detector, RUL, Bayesian diagnosis, NLP
+npm.cmd run dev
 ```
 
 - Laptop: **http://localhost:5173**
 - Phone (same Wi-Fi): the server prints a **QR code** and a `https://<laptop-ip>:5443` address. The phone needs **HTTPS** for camera, motion sensors and WebXR, so it uses port 5443 with a self-signed certificate.
   1. Scan the QR code, or tap the phone icon in the top bar to show it again.
   2. Chrome warns *"Your connection is not private"*. Tap **Advanced → Proceed**. This is expected for a local self-signed certificate.
-  3. If the phone can't connect, allow Node through **Windows Firewall** on *Private* networks. The prompt appears the first time the server starts. Or run, as admin:
+  3. If the phone can't connect, set the Wi-Fi to *Private* in the laptop's network settings and allow Node through **Windows Firewall** on *Private* networks. The prompt appears the first time the server starts. Or run, as admin:
      ```powershell
      netsh advfirewall firewall add rule name="RATHA" dir=in action=allow protocol=TCP localport=5173,5443
      ```
@@ -207,15 +215,15 @@ npm run dev
 ### C# backend
 
 ```powershell
-npm run build      # after every change of the web app, so the backend serves the new one
-npm run backend    # http://localhost:5173 and https://<laptop-ip>:5443
+npm.cmd run build      # after every change of the web app, so the backend serves the new one
+npm.cmd run backend    # http://localhost:5173 and https://<laptop-ip>:5443
 ```
 
-Open **http://localhost:5173/backend** for a live status page of the C# server: runtime, memory, time per simulator tick, connected devices and API calls by route. `npm run backend:test` runs the parity test.
+Open **http://localhost:5173/backend** for a live status page of the running server: runtime, memory, time per simulator tick, connected devices and API calls by route. `npm run backend:test` runs the parity test.
 
-`backend/run.ps1` uses an installed .NET 8 SDK, or the one that ships inside Unity 6, so nothing extra has to be downloaded. The first run may bring up a Windows Firewall prompt for `dotnet.exe`; allow it on *Private* networks so the phone can connect.
+`backend/run.ps1` uses an installed .NET 8 SDK, or the one that ships inside Unity 6, so nothing extra has to be downloaded. The first run may bring up a Windows Firewall prompt for `dotnet.exe`; allow it on *Private* networks, and set the Wi-Fi to *Private*, so the phone can connect.
 
-The C# backend and the Node server are interchangeable: same REST and WebSocket API, same data file, same trained model (`public/models/pdm.json`). Run one at a time. Only the C# backend has `/api/ask`, `/api/diagnose` and `/api/vehicles/{id}/whatif`, which the Unity app uses.
+The C# backend and the Node server are interchangeable: same REST and WebSocket API, same data file, same trained model (`public/models/pdm.json`). Run one at a time. `start.bat` starts the C# one; where Windows blocks it (Smart App Control refuses unsigned programs), it starts the Node server instead. The Unity app works with both and shows which one it is connected to. `start.bat -Server http://<other laptop>:5173` uses the backend of another laptop. See [SETUP.md](SETUP.md#windows-blocks-the-backend-or-the-unity-app).
 
 | Project | Contents |
 |---|---|

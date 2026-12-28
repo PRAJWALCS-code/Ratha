@@ -1,18 +1,9 @@
-namespace Ratha.Server;
-
-/// <summary>
-/// The page at /backend: what the C# server is doing right now (runtime, memory, simulator timing,
-/// connected devices, API calls by route). It reads /api/status once a second.
-/// </summary>
-public static class StatusPage
-{
-    public const string Html = """
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RATHA · C# backend</title>
+<title>RATHA · backend</title>
 <style>
   :root { --paper:#EDE6D3; --card:#F6F1E3; --ink:#1E2117; --ink3:#6A6B58; --rule:#B8AE92; --rule2:#D3CAB0; --olive:#2B3319; --signal:#E8571B; --ok:#3F7D3A; }
   * { box-sizing: border-box; }
@@ -46,7 +37,7 @@ public static class StatusPage
 </style>
 </head>
 <body>
-<header><b>RATHA</b><span>Backend · C# / ASP.NET Core</span><div class="live"><span class="dot" id="led"></span><span id="state">connecting…</span></div></header>
+<header><b>RATHA</b><span id="kind">Backend</span><div class="live"><span class="dot" id="led"></span><span id="state">connecting…</span></div></header>
 <main>
   <div class="kpis" id="kpis"></div>
   <div class="cols">
@@ -56,7 +47,7 @@ public static class StatusPage
     </div>
     <div>
       <section class="plate"><h2>Server <i>this process</i></h2><table id="server"></table></section>
-      <section class="plate"><h2>Try it <i>JSON straight from C#</i></h2><table>
+      <section class="plate"><h2>Try it <i>JSON straight from this backend</i></h2><table>
         <tr><td><a href="/api/info" target="_blank">/api/info</a></td><td>version, ports, model accuracy</td></tr>
         <tr><td><a href="/api/fleet" target="_blank">/api/fleet</a></td><td>live fleet with AI status</td></tr>
         <tr><td><a href="/api/vehicles/B01?n=20" target="_blank">/api/vehicles/B01</a></td><td>one vehicle: probabilities, RUL, explanation</td></tr>
@@ -65,7 +56,7 @@ public static class StatusPage
       </table></section>
     </div>
   </div>
-  <footer>Source: <code>backend/Ratha.Core</code> (simulator, AI) · <code>backend/Ratha.Server</code> (this server) · <code>backend/Ratha.Tests</code> (parity test against the JavaScript version)</footer>
+  <footer id="source"></footer>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -77,10 +68,12 @@ async function poll() {
     const s = await (await fetch('/api/status')).json();
     $('led').style.background = 'var(--ok)';
     $('state').textContent = 'live · pid ' + s.pid;
+    $('kind').textContent = 'Backend · ' + s.language; document.title = 'RATHA · ' + s.language;
+    $('source').innerHTML = 'Source: ' + s.source.map(([path, what]) => `<code>${esc(path)}</code> (${esc(what)})`).join(' · ');
     const acc = s.model.metrics && s.model.metrics.accuracy;
     $('kpis').innerHTML =
       kpi('Uptime', ago(s.uptimeSeconds), s.server) +
-      kpi('Memory', s.memoryMb + ' MB', s.threads + ' threads') +
+      kpi('Memory', s.memoryMb + ' MB', s.threads ? s.threads + ' threads' : 'this process') +
       kpi('Simulator + AI', s.tickMs ? s.tickMs.toFixed(1) + ' ms' : '—', 'per tick, all 12 vehicles · ' + s.ticks + ' ticks') +
       kpi('Fleet', Math.round(s.fleet.readiness * 100) + '%', 'readiness · sim +' + s.fleet.simHours.toFixed(1) + ' h') +
       kpi('AI model', acc ? (acc * 100).toFixed(1) + '%' : '—', 'classifier accuracy') +
@@ -88,7 +81,7 @@ async function poll() {
     const max = Math.max(1, ...s.requests.map(r => r.count));
     $('routes').innerHTML = s.requests.map(r => `<tr><td><code>${esc(r.route)}</code><div class="bar" style="width:${r.count / max * 100}%"></div></td><td class="n">${r.count}</td></tr>`).join('') || '<tr><td class="empty">No API calls yet. Open the web app or the Unity app.</td></tr>';
     $('clients').innerHTML = s.clients.map(c => `<tr><td>${esc(c.name)}<br><span class="mono">${esc(c.device)} · ${esc(c.role)}</span></td><td>${esc(c.page || '')}</td></tr>`).join('') || '<tr><td class="empty">No devices connected.</td></tr>';
-    $('server').innerHTML = [['Runtime', s.runtime], ['OS', s.os], ['Web server', s.server], ['Ports', `http ${s.ports.http} · https ${s.ports.https}`], ['Phone address', s.ports.phoneUrl || '—'], ['Model trained', s.model.trainedAt], ['GC (gen 0)', s.gcCollections]]
+    $('server').innerHTML = [['Runtime', s.runtime], ['OS', s.os], ['Web server', s.server], ['Ports', `http ${s.ports.http} · https ${s.ports.https}`], ['Phone address', s.ports.phoneUrl || '—'], ['Model trained', s.model.trainedAt], ...(s.gcCollections == null ? [] : [['GC (gen 0)', s.gcCollections]])]
       .map(([k, v]) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`).join('');
   } catch { $('led').style.background = '#B8352A'; $('state').textContent = 'backend not reachable'; }
 }
@@ -96,5 +89,3 @@ poll(); setInterval(poll, 1000);
 </script>
 </body>
 </html>
-""";
-}

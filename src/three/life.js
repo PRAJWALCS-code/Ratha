@@ -162,7 +162,7 @@ export function createLife({ stage, base, fx, sound, tell, duty, onScanned, addY
   }
   function heliTick(dt) {
     fly.spin += ((fly.on ? 1 : 0) - fly.spin) * (1 - Math.exp(-dt * 0.8)); if (fly.spin > 0.01) { rotor.rotation.y += dt * 34 * fly.spin; tail.rotation.z += dt * 60 * fly.spin; disc.material.opacity = 0.32 * fly.spin; }
-    cabin.visible = !(fly.ride && !fly.auto);
+    cabin.visible = tail.visible = !(fly.ride && !fly.auto);
     const p = heli.position;
     if (fly.on && !fly.auto) {
       const { v, stick, look } = fly, low = heliFloor(p.x, p.z), h = p.y - low, l = Math.hypot(look.x, look.z) || 1, fx2 = look.x / l, fz = look.z / l, free = clamp(h / 7, 0, 1), up2 = Math.abs(look.y) < 0.1 ? 0 : look.y;
